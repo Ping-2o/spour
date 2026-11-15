@@ -30,6 +30,14 @@ void SGResetAdBlock(void);
 NSData *SGPatchCustomize(NSData *body);
 NSData *SGPatchBootstrap(NSData *body);
 
+// PremiumForce.x: hooks the product state so it answers a Premium account's, whatever put it there.
+// Called once from AdNetwork.x's %ctor while Spoof Premium is on.
+void SGStartPremiumForce(void);
+
+// SessionProtection.x: keeps the session the spoof needs, answering the server's own logout attempts
+// while leaving the person's alone. Also called once from AdNetwork.x's %ctor.
+void SGStartSessionProtection(void);
+
 // Feeds.m: a browsita, casita or scrollsita feed with its ad sections taken out; nil when there
 // were none, or the bytes were not the shape expected.
 NSData *SGStripFeed(NSData *body);

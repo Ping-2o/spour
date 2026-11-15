@@ -5,6 +5,10 @@
 
 NSString *const SGFakePremiumWarning = @"This is the part of EeveeSpotify Spotify's takedown went after, and it has not been tested here. It can end in a forced logout or worse for the account. A Premium account gains nothing from it.";
 
+// Shown under the switch: what it now does, since the product state and the session are both answered
+// and not only the config that arrives over the network.
+static NSString *const kFakePremiumNote = @"Free accounts only. The app is answered as Premium: its config, the product state it holds, and the session, so the server's own logout attempts are refused. A logout you ask for still goes through.";
+
 // Every switch here forces a flag Spotify ships on to off, so the titles name the blocking: on stops
 // the thing, off is Spotify's own value. Hide ads and Hide upsells already force the first two
 // sections off, which locks those rows.
@@ -51,6 +55,7 @@ UIViewController *SGAdsSettingsPage(void) {
 
     SGModRow *fakePremium = SGSwitchRow(@"Spoof Premium", nil, SGKeyFakePremium);
     fakePremium.warning = SGFakePremiumWarning;
+    fakePremium.subtitle = kFakePremiumNote;
 
     NSMutableArray<SGModRow *> *ads = [NSMutableArray arrayWithArray:@[
         SGWithSymbol(SGSwitchRow(@"Hide ads", nil, SGKeyHideAds), @"speaker.slash"),

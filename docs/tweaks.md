@@ -74,7 +74,10 @@ Shared:
     AdBlock/      EeveeSpotify's ad blocking: the ad and upsell services silenced (AdServices.x), ad components out of the
                   Hub JSON (AdHubs.x) and the feeds (Feeds.m), Premium pop-ups dropped (AdPopups.x), and the responses
                   rewritten on the way in (AdNetwork.x, Premium.m over the protobuf walker in Protobuf.m), with crossfade
-                  and automix switched on in the player core and crossfade's switch kept in step with its slider (Crossfade.x)
+                  and automix switched on in the player core and crossfade's switch kept in step with its slider (Crossfade.x).
+                  Spoof Premium is three parts: the UCS response rewritten as it arrives (Premium.m), the product state
+                  answered as a Premium account's at its own getters whatever put it there (PremiumForce.x), and the session
+                  kept, the server's own logout attempts refused while the person's go through (SessionProtection.x)
     Privacy/      telemetry blocking and its counters
     ArtistBlock/  tracks by blocked artists skipped as they start (ArtistSkip.x), the list and the Blocked artists page under Player
     Flags/        Spotify's remote-config flags: the provider hook, the generated table, the All flags page and the Labs page

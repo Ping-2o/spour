@@ -286,6 +286,11 @@ static NSURLRequest *unconditional(NSURLRequest *request) {
         Class local = objc_getClass("__NSURLSessionLocal");
         Method own = local ? class_getInstanceMethod(local, selector) : NULL;
         if (own && own != class_getInstanceMethod(NSURLSession.class, selector)) %init(PremiumLocalRequests);
+        // The response rewriting above only reaches what arrives over the network; the product state
+        // the app actually consults is answered separately, in PremiumForce.x.
+        SGStartPremiumForce();
+        // And the session the spoof runs in is kept, in SessionProtection.x.
+        SGStartSessionProtection();
     }
     SGRequireClasses(@[@"SPTDataLoaderService", @"_TtC26Connectivity_HttpClientKit20HttpClientURLSession"]);
 }
