@@ -38,6 +38,10 @@ void SGStartPremiumForce(void);
 // while leaving the person's alone. Also called once from AdNetwork.x's %ctor.
 void SGStartSessionProtection(void);
 
+// CoreAdBlock.x: the player core's own ad-break fetch, which its private URLSession delegate makes
+// and AdNetwork.x's two delegates never see. Called from AdServices.x's %ctor.
+void SGStartCoreAdBlock(void);
+
 // Feeds.m: a browsita, casita or scrollsita feed with its ad sections taken out; nil when there
 // were none, or the bytes were not the shape expected.
 NSData *SGStripFeed(NSData *body);

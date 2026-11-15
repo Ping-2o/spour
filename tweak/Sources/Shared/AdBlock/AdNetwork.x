@@ -83,7 +83,20 @@ static BOOL isRefetch(NSString *path) {
 static SGNet classify(NSURL *url) {
     NSString *path = url.path.lowercaseString ?: @"";
     if (premium && isLogout(path)) return SGNetBlock;
-    if (ads && isAd(url, path)) return SGNetBlock;
+    if (ads && isAd(url, path)) {
+        // Named as it is taken: an ad that still plays is one whose request this did not match, and
+        // the log then says which path it used rather than leaving it a guess.
+        static NSMutableSet<NSString *> *seen;
+        static dispatch_once_t once;
+        dispatch_once(&once, ^{ seen = [NSMutableSet set]; });
+        @synchronized (seen) {
+            if (seen.count < 20 && ![seen containsObject:path]) {
+                [seen addObject:path];
+                SGLog(@"adblock: blocking %@%@", url.host, path);
+            }
+        }
+        return SGNetBlock;
+    }
     // A customize with no rewritten body to answer with is let through to be patched rather than
     // blocked: answering it empty is what re-enables the free-tier ad flags, which is the ad coming
     // back after a relaunch. EeveeSpotifyReincarnated says the same of its own: "when the cache is
