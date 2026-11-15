@@ -75,7 +75,7 @@ static NSString *forcedString(NSString *key) {
 
 #pragma mark - the hooks
 
-%group PremiumForce
+%group PremiumForceCoreState
 
 %hook SPTCoreProductState
 // The keys asked for one at a time, which is how the player and the screens read them.
@@ -102,6 +102,10 @@ static NSString *forcedString(NSString *key) {
 }
 %end
 
+%end
+
+%group PremiumForceAdsState
+
 // Whether the app may show ads at all.
 %hook SPTAdsProductState
 - (BOOL)adsEnabled { return NO; }
@@ -124,13 +128,18 @@ static BOOL hasMethods(NSString *className, NSArray<NSString *> *selectors) {
 
 void SGStartPremiumForce(void) {
     if (!SGFlag(SGKeyFakePremium, YES)) return;
-    // The product state as this Spotify has it: the per-key reads on the core state, and the one
-    // answer on the ads state. A build that renamed either is left to Premium.m's response rewriting.
-    if (!hasMethods(@"SPTCoreProductState", @[@"stringForKey:", @"objectForKeyedSubscript:"])
-        || !hasMethods(@"SPTAdsProductState", @[@"adsEnabled"])) {
-        SGLog(@"premium: no product state to answer for; Spoof Premium is response-only here");
-        return;
+    // Each class answers for itself: a selector that is not there on one of them must not take the
+    // other's hook with it. That was the shape of an earlier version, and one wrong name would have
+    // left Spoof Premium doing nothing at all while the log said the switch was on.
+    BOOL core = hasMethods(@"SPTCoreProductState", @[@"stringForKey:", @"objectForKeyedSubscript:"]);
+    BOOL adsState = hasMethods(@"SPTAdsProductState", @[@"adsEnabled"]);
+    if (core) {
+        %init(PremiumForceCoreState);
+        SGLog(@"premium: answering the product state as a Premium account's");
+    } else {
+        SGLog(@"premium: SPTCoreProductState has no readable keys here; Spoof Premium is response-only");
     }
-    %init(PremiumForce);
-    SGLog(@"premium: answering the product state as a Premium account's");
+    if (adsState) {
+        %init(PremiumForceAdsState);
+    }
 }

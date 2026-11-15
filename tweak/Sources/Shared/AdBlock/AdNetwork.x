@@ -25,6 +25,9 @@ static NSString *const kCachedCustomizeKey = @"spotifyglass.premium.customize";
 
 typedef NS_ENUM(NSInteger, SGNet) { SGNetPass, SGNetBlock, SGNetPatch };
 
+// The rewritten customize body from this launch, or the one the launch before kept on disk.
+static NSData *cached(void);
+
 static NSTimeInterval elapsed(void) {
     return -started.timeIntervalSinceNow;
 }
@@ -81,7 +84,12 @@ static SGNet classify(NSURL *url) {
     NSString *path = url.path.lowercaseString ?: @"";
     if (premium && isLogout(path)) return SGNetBlock;
     if (ads && isAd(url, path)) return SGNetBlock;
-    if (premium && elapsed() > 30 && isRefetch(path)) return SGNetBlock;
+    // A customize with no rewritten body to answer with is let through to be patched rather than
+    // blocked: answering it empty is what re-enables the free-tier ad flags, which is the ad coming
+    // back after a relaunch. EeveeSpotifyReincarnated says the same of its own: "when the cache is
+    // cold there is nothing to replay, and serving an empty body re-enables free-tier flags".
+    if (premium && elapsed() > 30 && isCustomize(path) && cached()) return SGNetBlock;
+    if (premium && elapsed() > 30 && isRefetch(path) && !isCustomize(path)) return SGNetBlock;
     if (premium && (isBootstrap(path) || isCustomize(path))) return SGNetPatch;
     if (ads && isFeed(path)) return SGNetPatch;
     return SGNetPass;
@@ -248,8 +256,12 @@ static void complete(id<NSURLSessionDataDelegate> delegate, NSURLSession *sessio
     NSURL *url = self.currentRequest.URL ?: self.originalRequest.URL;
     NSString *host = url.host.lowercaseString ?: @"", *path = url.path.lowercaseString ?: @"";
     BOOL spotify = has(host, @"spotify") || has(host, @"spclient");
-    if (spotify && elapsed() > 30 && (has(path, @"deletetoken") || has(path, @"signup/public") || has(path, @"pses/screenconfig")
-                                      || isCustomize(path) || has(host, @"apresolve"))) {
+    // A customize is only cancelled when there is a rewritten body to answer it with: cancelling it
+    // with none is what lets the free-tier ad flags come back.
+    BOOL customize = isCustomize(path);
+    if (spotify && elapsed() > 30 && ((customize && cached())
+                                      || (!customize && (has(path, @"deletetoken") || has(path, @"signup/public")
+                                                         || has(path, @"pses/screenconfig") || has(host, @"apresolve"))))) {
         SGAdBlockCountOne(@"Requests");
         SGLog(@"cancelled %@%@ before it left", host, path);
         [self cancel];
