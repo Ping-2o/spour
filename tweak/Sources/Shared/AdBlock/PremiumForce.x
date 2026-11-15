@@ -80,7 +80,21 @@ static NSString *forcedString(NSString *key) {
 %hook SPTCoreProductState
 // The keys asked for one at a time, which is how the player and the screens read them.
 - (NSString *)stringForKey:(NSString *)key {
-    return forcedString(key) ?: %orig(key);
+    NSString *forced = forcedString(key);
+    // The first few reads are logged, so one launch says whether the app consults this object at all
+    // and whether the keys that matter are being answered -- the thing that decides Spoof Premium.
+    if (forced) {
+        static NSMutableSet<NSString *> *seen;
+        static dispatch_once_t once;
+        dispatch_once(&once, ^{ seen = [NSMutableSet set]; });
+        @synchronized (seen) {
+            if (seen.count < 12 && ![seen containsObject:key]) {
+                [seen addObject:key];
+                SGLog(@"premium: %@ read as %@ (was %@)", key, forced, %orig(key));
+            }
+        }
+    }
+    return forced ?: %orig(key);
 }
 
 - (id)objectForKeyedSubscript:(NSString *)key {

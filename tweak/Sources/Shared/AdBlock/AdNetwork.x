@@ -15,6 +15,14 @@ static NSObject *cacheLock;
 static NSData *cachedCustomize;   // the last rewritten customize body, for a 304 and the re-fetches
 static char kBufferKey, kServedKey, kPassKey;
 
+// Where the rewritten customize body is kept between launches. A warm relaunch asks for the config
+// with its validators and the server answers 304 with no body, so the in-memory copy from the launch
+// before is gone and there is nothing to serve -- and a copy taken while Spoof Premium was off, which
+// is what the app has on disk, is the server's own. EeveeSpotifyReincarnated keeps the rewritten
+// body on disk for exactly this (its SpotifyResponsePatcher): without it a relaunch can come back
+// free until the server next sends a full config.
+static NSString *const kCachedCustomizeKey = @"spotifyglass.premium.customize";
+
 typedef NS_ENUM(NSInteger, SGNet) { SGNetPass, SGNetBlock, SGNetPatch };
 
 static NSTimeInterval elapsed(void) {
@@ -80,7 +88,21 @@ static SGNet classify(NSURL *url) {
 }
 
 static NSData *cached(void) {
-    @synchronized (cacheLock) { return cachedCustomize; }
+    @synchronized (cacheLock) {
+        if (!cachedCustomize) {
+            // The launch before's copy, kept on disk: a relaunch may have nothing of its own yet.
+            id stored = [NSUserDefaults.standardUserDefaults objectForKey:kCachedCustomizeKey];
+            if ([stored isKindOfClass:NSData.class]) cachedCustomize = stored;
+        }
+        return cachedCustomize;
+    }
+}
+
+static void setCached(NSData *body) {
+    @synchronized (cacheLock) {
+        cachedCustomize = body;
+        if (body) [NSUserDefaults.standardUserDefaults setObject:body forKey:kCachedCustomizeKey];
+    }
 }
 
 static NSData *json(NSString *text) {
@@ -107,7 +129,7 @@ static NSData *patched(NSURL *url, NSData *body) {
         return nil;
     }
     if (isCustomize(path)) {
-        @synchronized (cacheLock) { cachedCustomize = result; }
+        @synchronized (cacheLock) { setCached(result); }
     }
     SGAdBlockCountOne(@"Config rewrites");
     SGLog(@"rewrote %@, %lu -> %lu bytes", path, (unsigned long)body.length, (unsigned long)result.length);
@@ -275,6 +297,9 @@ static NSURLRequest *unconditional(NSURLRequest *request) {
 %ctor {
     ads = SGFlag(SGKeyHideAds, YES);
     premium = SGFlag(SGKeyFakePremium, YES);
+    // Stated at launch, so a log says whether the switches are on at all: after a Reset all settings
+    // every switch reads off, and a feature whose switch is off does nothing however it is asked.
+    SGLog(@"adblock: Hide ads %@, Spoof Premium %@", ads ? @"on" : @"off", premium ? @"on" : @"off");
     if (!ads && !premium) return;
     started = NSDate.date;
     cacheLock = [NSObject new];

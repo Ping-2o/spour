@@ -215,10 +215,23 @@ static BOOL hasMethods(NSString *className, NSArray<NSString *> *selectors) {
 void SGStartSessionProtection(void) {
     if (!SGFlag(SGKeyFakePremium, YES)) return;
     sg_started = NSDate.date.timeIntervalSince1970;
+    // The Ably and session-service groups are what EeveeSpotifyReincarnated leaves off on 9.1.x
+    // ("full protection crashes some 9.1.x builds"): it keeps only the network hook there, and our
+    // Premium.m already blocks the logout and re-fetch paths those would cover. So on a 9.1 build
+    // only the auth-session group is taken, which is where the app's own logout calls land.
+    NSString *spotify = [NSBundle.mainBundle objectForInfoDictionaryKey:@"CFBundleShortVersionString"] ?: @"";
+    BOOL v91 = [spotify hasPrefix:@"9.1"];
+    if (v91) {
+        SGLog(@"session: Spotify %@, keeping the session with the auth hooks alone", spotify);
+    }
     if (hasMethods(@"SPTAuthSessionImplementation", @[@"logout", @"logoutWithReason:", @"callSessionDidLogoutOnDelegateWithReason:",
                                                       @"logWillLogoutEventWithLogoutReason:", @"destroy"])) {
         %init(SessionAuth);
+        SGLog(@"session: auth hooks on");
+    } else {
+        SGLog(@"session: no auth session class to answer for");
     }
+    if (v91) return;
     if (hasMethods(@"_TtC24Connectivity_SessionImpl18SessionServiceImpl",
                    @[@"automatedLogoutThenLogin", @"userInitiatedLogout", @"sessionDidLogout:withReason:"])) {
         %init(SessionConnectivity);
