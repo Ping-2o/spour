@@ -170,6 +170,8 @@ NSArray<SGLyricsProvider *> *SGLyricsAllProviders(void) {
             make(@"musixmatch", @"Musixmatch", @"Spotify's licensed catalogue", SGMusixmatchAsk),
             make(@"unison", @"Unison", @"Hand-timed, few tracks", SGUnisonAsk),
             make(@"netease", @"NetEase", @"Word timing, censored", SGNetEaseAsk),
+            make(@"kugou", @"KuGou", @"Word timing, Chinese pop", SGKugouAsk),
+            make(@"qqmusic", @"QQ Music", @"Word timing, Asian pop", SGQQMusicAsk),
             make(@"lrclib", @"LRCLIB", @"Line timing, open fallback", SGLrcLibAsk),
         ];
     });
@@ -544,3 +546,6 @@ void SGLyricsMigrateLegacyKeys(void) {
     SGSetEnabled(SGKeyLyricsAllTracks, SGFlag(kLegacyAllTracks, NO));
     SGLog(@"lyrics: carried the Musixmatch switches over as %@", [order componentsJoinedByString:@", "]);
 }
+
+@implementation SGLyricsAsked
+@end

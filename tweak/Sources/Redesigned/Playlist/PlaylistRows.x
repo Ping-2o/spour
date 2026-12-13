@@ -61,8 +61,7 @@ static void applyHairline(UIView *row, CGFloat leading) {
 static void applyRow(UIView *cell) {
     clearSurface(cell);
     UIView *row = identified(cell, @"Encore.ListRow", &kRowKey);
-    if (!row) return;
-    clearSurface(row);
+    if (!row) return;    clearSurface(row);
 
     // The first track with its title in is the list the page waits for (Kit/SGRReveal.h). A row still loading
     // is Components.UI.RetrievalRowLoadingElementUI rather than Encore.ListRow, grey bars with no text in them
@@ -92,6 +91,19 @@ static void applyRow(UIView *cell) {
     applyHairline(row, leading);
 }
 
+// The Recommended songs block under the tracks is the playlist extender: its heading, its rows and its
+// Refresh cell. They are not track rows, so they are told apart by the extender in their class names or
+// by the word in their labels, and the switch takes their height away rather than only hiding them.
+static BOOL looksRecommended(UIView *view) {
+    __block BOOL found = NO;
+    SGForEachView(view, ^(UIView *v) {
+        if (found) return;
+        if ([NSStringFromClass(v.class) containsString:@"PlaylistExtender"]) { found = YES; return; }
+        if ([v isKindOfClass:UILabel.class] && [((UILabel *)v).text.lowercaseString containsString:@"recommended"]) found = YES;
+    });
+    return found;
+}
+
 %hook _TtC35ListUXPlatform_FreeTierPlaylistImpl25ElementCollectionViewCell
 - (void)layoutSubviews {
     %orig;
@@ -104,9 +116,18 @@ static void applyRow(UIView *cell) {
 
 - (UICollectionViewLayoutAttributes *)preferredLayoutAttributesFittingAttributes:(UICollectionViewLayoutAttributes *)attributes {
     UICollectionViewLayoutAttributes *result = %orig;
-    if (!SGRFindByIdentifier((UIView *)self, SGRPlaylistCurationIdentifier, &kToolbarKey)) return result;
+    UIView *cell = (UIView *)self;
+    if (SGRPlaylistHeaderOf(cell) && SGFlag(SGRKeyPlaylistHideRecommended, NO) && looksRecommended(cell)) {
+        result.size = CGSizeMake(result.size.width, 0);
+        cell.clipsToBounds = YES;
+        return result;
+    }
+    // Keeping the pills is the opposite of the redesign's default: the row stays as tall as Spotify
+    // made it, and Sort and Mix stay in it rather than only on the ⋯ sheet.
+    if (SGFlag(SGRKeyPlaylistCurationPills, NO)) return result;
+    if (!SGRFindByIdentifier(cell, SGRPlaylistCurationIdentifier, &kToolbarKey)) return result;
     result.size = CGSizeMake(result.size.width, 0);
-    ((UIView *)self).clipsToBounds = YES;
+    cell.clipsToBounds = YES;
     static dispatch_once_t once;
     dispatch_once(&once, ^{ SGLog(@"redesign playlist: curation pills asked for a height, answered 0"); });
     return result;

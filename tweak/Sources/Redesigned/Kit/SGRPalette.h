@@ -10,6 +10,8 @@
 // runs on one serial background queue; UIImage and CoreImage are read there, UIKit views are not.
 #import <UIKit/UIKit.h>
 
+@class SGRKeptPalette;
+
 typedef struct {
     // The area a backdrop bitmap covers, in points; CGSizeZero when none is wanted. The bitmap is the
     // artwork filling that area, blurred, dimmed from 0.25 black at the top to 0.45 (0.55 with
@@ -35,6 +37,8 @@ typedef struct {
 @property (nonatomic, readonly) NSArray<UIColor *> *flowColors;
 // nil to the completion when the image has no bitmap to read (a symbol, a CIImage).
 + (void)paletteForImage:(UIImage *)image request:(SGRPaletteRequest)request completion:(void (^)(SGRPalette *palette))completion;
+// The palette of an image, read once and shared by everything that asks for it while it is used.
++ (void)keepPaletteForImage:(UIImage *)image atOnce:(BOOL)atOnce ready:(void (^)(SGRKeptPalette *kept))ready;
 
 // `surface` tinted a little towards the artwork's dominant colour (brought down to a luminance of 0.05, then
 // 35% of it mixed in), so a tile or row on the surface quietly takes its cover's colour while white text on
@@ -48,3 +52,22 @@ typedef struct {
 // Any colour made fit to be a field, the same way the edge colour is: for a colour Spotify hands over
 // before the artwork is read. Main thread.
 UIColor *SGRFieldColorFor(UIColor *color);
+
+// Whether a page takes its colour from the artwork at all: the player's field, and the covers and
+// rows in a list. Both are on unless switched off.
+#define SGRKeyPalettePlaying @"spotifyglass.redesign.palette.playing"
+#define SGRKeyPaletteList @"spotifyglass.redesign.palette.list"
+BOOL SGRPalettePlayingEnabled(void);
+BOOL SGRPaletteListEnabled(void);
+
+// A palette kept for one image while anything still draws from it: the palette itself, the cover's
+// accent, the lightness ceiling it was made under, and the blocks waiting on it. Its waiting list is
+// what marks it as in use, so a palette is dropped once nothing waits on it any more.
+@interface SGRKeptPalette : NSObject
+@property (nonatomic, strong) SGRPalette *palette;
+@property (nonatomic, strong) UIColor *accent;
+@property (nonatomic) CGFloat ceiling;
+@property (nonatomic) BOOL atOnce;
+@property (nonatomic) BOOL vivid;
+@property (nonatomic, strong) NSMutableArray *waiting;
+@end

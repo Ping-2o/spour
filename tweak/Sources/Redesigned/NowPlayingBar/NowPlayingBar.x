@@ -13,6 +13,7 @@
 //   progress line 370x2 at the bottom. The glass pane goes on the container's view.
 #import "Core/SGCore.h"
 #import "Redesigned/Kit/SGRRepaint.h"
+#import "Redesigned/Player/PlayerMini.h"
 #import "NowPlayingBar.h"
 
 static const CGFloat kCardRadius = 24;
@@ -120,6 +121,8 @@ static void styleNowPlayingBar(UIViewController *container) {
     sg_cardGlass = glass;
     glass.frame = frame;
     SGShapeGlass(glass, radius, NO);
+
+    SGRMiniPlayerAttach(container, bar, card, frame);
 
     static dispatch_once_t once;
     dispatch_once(&once, ^{

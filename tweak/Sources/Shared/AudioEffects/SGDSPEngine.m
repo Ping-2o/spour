@@ -65,6 +65,8 @@ struct SGDSPEngine {
     Effect effects[SlotCount];
     float gainTarget, threshold, release;
     float gain, limiter;              // the gain reached and the limiter's own, as the last block left them
+    float leftTarget, rightTarget;    // balance: each channel's gain
+    float leftGain, rightGain;        // as the last block left them
 
     // The render thread's alone.
     uint32_t fill;                    // frames in the block being gathered
@@ -131,6 +133,7 @@ SGDSPEngine *SGDSPEngineCreate(double sampleRate) {
     engine->rate = sampleRate;
     storeDouble(&engine->rateBits, sampleRate);
     engine->gain = engine->gainTarget = engine->limiter = 1;
+    engine->leftGain = engine->leftTarget = engine->rightGain = engine->rightTarget = 1;
     SGDSPEngineSetOutput(engine, 0, -0.1, 60);
     startOver(engine);
     return engine;
@@ -219,10 +222,14 @@ static void crossfade(SGDSPEngine *engine, Slot slot, float *left, float *right)
 // sample it comes, stereo linked, and lets go at the release's pace.
 static void output(SGDSPEngine *engine, float *left, float *right) {
     float from = engine->gain, to = engine->gainTarget, step = (to - from) / kSGDSPEngineBlock;
+    float fromL = engine->leftGain, toL = engine->leftTarget, stepL = (toL - fromL) / kSGDSPEngineBlock;
+    float fromR = engine->rightGain, toR = engine->rightTarget, stepR = (toR - fromR) / kSGDSPEngineBlock;
     float threshold = engine->threshold, release = engine->release, limiter = engine->limiter;
     for (uint32_t i = 0; i < kSGDSPEngineBlock; i++) {
         float gain = from == to ? to : from + step * (i + 1);
-        float l = left[i] * gain, r = right[i] * gain;
+        float gl = fromL == toL ? toL : fromL + stepL * (i + 1);
+        float gr = fromR == toR ? toR : fromR + stepR * (i + 1);
+        float l = left[i] * gain * gl, r = right[i] * gain * gr;
         float peak = fmaxf(fabsf(l), fabsf(r));
         float target = peak > threshold ? threshold / peak : 1;
         limiter = target < limiter ? target : target + (limiter - target) * release;
@@ -230,6 +237,8 @@ static void output(SGDSPEngine *engine, float *left, float *right) {
         right[i] = r * limiter;
     }
     engine->gain = to;
+    engine->leftGain = toL;
+    engine->rightGain = toR;
     engine->limiter = limiter;
 }
 
@@ -243,7 +252,8 @@ static bool process(SGDSPEngine *engine, float *left, float *right) {
         else continue;
         active = true;
     }
-    active = active || engine->gain != 1 || engine->gainTarget != 1 || engine->limiter != 1;
+    active = active || engine->gain != 1 || engine->gainTarget != 1 || engine->limiter != 1 ||
+        engine->leftTarget != 1 || engine->rightTarget != 1 || engine->leftGain != 1 || engine->rightGain != 1;
     if (active) output(engine, left, right);
     return active;
 }
@@ -364,6 +374,14 @@ void SGDSPEngineSetOutput(SGDSPEngine *engine, double postGainDB, double limiter
     engine->gainTarget = (float)pow(10, postGainDB / 20);
     engine->threshold = (float)pow(10, fmin(limiterThresholdDB, 0) / 20);
     engine->release = (float)exp(-1000 / (engine->releaseMS * engine->rate));
+    pthread_mutex_unlock(&engine->lock);
+}
+
+void SGDSPEngineSetBalance(SGDSPEngine *engine, double balance) {
+    balance = fmax(-1, fmin(1, balance));
+    pthread_mutex_lock(&engine->lock);
+    engine->leftTarget = (float)(balance > 0 ? 1 - balance : 1);
+    engine->rightTarget = (float)(balance < 0 ? 1 + balance : 1);
     pthread_mutex_unlock(&engine->lock);
 }
 

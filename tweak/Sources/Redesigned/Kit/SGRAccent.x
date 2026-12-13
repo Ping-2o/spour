@@ -7,13 +7,16 @@
 // out of reach.
 #import "Core/SGCore.h"
 #import "SGRAccent.h"
+#import "SGRPalette.h"
 #import "Settings/SGPageStyle.h"
+#import <MediaPlayer/MediaPlayer.h>
 
 // The greens the app is known to build from literals: the token, and the older brand green the
 // upsell backend still names.
 static const uint32_t kGreens[] = {0x1ED760, 0x1DB954};
 
 static NSInteger sg_accent = -1;   // 0xRRGGBB once chosen, read at launch
+static NSInteger sg_auto = -1;     // the playing cover's colour, while the auto switch is on
 
 // The redesign's own green until another is picked; Spotify's is a pick of its own, stored as -1.
 static const NSInteger kDefaultAccent = 0x37F200;
@@ -29,8 +32,17 @@ static void unpack(uint32_t rgb, CGFloat *r, CGFloat *g, CGFloat *b) {
     *b = (rgb & 0xFF) / 255.0;
 }
 
+void SGRAccentSetAutoColor(UIColor *color) {
+    CGFloat r = 0, g = 0, b = 0, a = 1;
+    if (![color getRed:&r green:&g blue:&b alpha:&a]) return;
+    sg_auto = (NSInteger)((lround(MIN(1, MAX(0, r)) * 255) << 16)
+                        | (lround(MIN(1, MAX(0, g)) * 255) << 8)
+                        | lround(MIN(1, MAX(0, b)) * 255));
+    if (SGRAccentAutoEnabled()) sg_accent = sg_auto;
+}
+
 UIColor *SGRAccentColor(void) {
-    NSInteger rgb = chosen();
+    NSInteger rgb = SGRAccentAutoEnabled() && sg_auto >= 0 ? sg_auto : chosen();
     if (rgb < 0) return nil;
     CGFloat r, g, b;
     unpack((uint32_t)rgb, &r, &g, &b);
@@ -38,41 +50,37 @@ UIColor *SGRAccentColor(void) {
 }
 
 NSString *SGRAccentLabel(void) {
+    if (SGRAccentAutoEnabled()) return @"From the cover";
     NSInteger rgb = chosen();
     return rgb < 0 ? @"Spotify green" : [NSString stringWithFormat:@"#%06lX", (long)rgb];
 }
 
 #pragma mark - picker
 
-@interface SGRAccentPicker : NSObject <UIColorPickerViewControllerDelegate>
-@end
-
-@implementation SGRAccentPicker
-
-- (void)colorPickerViewControllerDidFinish:(UIColorPickerViewController *)picker {
-    CGFloat r = 0, g = 0, b = 0, a = 0;
-    [picker.selectedColor getRed:&r green:&g blue:&b alpha:&a];
-    uint32_t rgb = ((uint32_t)lround(MIN(1, MAX(0, r)) * 255) << 16)
-                 | ((uint32_t)lround(MIN(1, MAX(0, g)) * 255) << 8)
-                 | (uint32_t)lround(MIN(1, MAX(0, b)) * 255);
-    SGSetInt(SGRKeyAccent, rgb);
-}
-
-@end
-
 void SGRPickAccent(void) {
-    static SGRAccentPicker *delegate;
-    if (!delegate) delegate = [SGRAccentPicker new];
-    UIColorPickerViewController *picker = [UIColorPickerViewController new];
-    picker.supportsAlpha = NO;
-    picker.selectedColor = SGRAccentColor() ?: [UIColor colorWithRed:0x1E / 255.0 green:0xD7 / 255.0 blue:0x60 / 255.0 alpha:1];
-    picker.delegate = delegate;
-    [SGTopController() presentViewController:picker animated:YES completion:nil];
+    SGRAccentPickerPage *page = [SGRAccentPickerPage new];
+    page.pickTitle = @"Accent colour";
+    page.startColor = SGRAccentColor();
+    page.completion = ^(UIColor *color) {
+        if (color) {
+            CGFloat r = 0, g = 0, b = 0, a = 0;
+            [color getRed:&r green:&g blue:&b alpha:&a];
+            uint32_t rgb = ((uint32_t)lround(MIN(1, MAX(0, r)) * 255) << 16)
+                         | ((uint32_t)lround(MIN(1, MAX(0, g)) * 255) << 8)
+                         | (uint32_t)lround(MIN(1, MAX(0, b)) * 255);
+            SGSetInt(SGRKeyAccent, rgb);
+            SGRAccentRemember(color);
+        }
+        [SGTopController() dismissViewControllerAnimated:YES completion:nil];
+    };
+    page.modalPresentationStyle = UIModalPresentationPageSheet;
+    [SGTopController() presentViewController:page animated:YES completion:nil];
 }
 
 // A darker green than the token comes out as the accent darkened by the same amount, so the two
 // keep their relation.
 static BOOL swap(CGFloat *r, CGFloat *g, CGFloat *b) {
+    if (sg_accent < 0) return NO;
     for (size_t i = 0; i < sizeof(kGreens) / sizeof(kGreens[0]); i++) {
         CGFloat gr, gg, gb;
         unpack(kGreens[i], &gr, &gg, &gb);
@@ -168,8 +176,24 @@ static id swappedValue(id value) {
 }
 %end
 
+// Accent from the cover: the playing artwork's edge colour becomes the accent while the switch is
+// on. The now playing info is where every player of Spotify puts its artwork, so the cover is read
+// here rather than in each player page.
+%hook MPNowPlayingInfoCenter
+- (void)setNowPlayingInfo:(NSDictionary *)info {
+    %orig;
+    if (!SGRedesignedUI() || !SGRAccentAutoEnabled()) return;
+    MPMediaItemArtwork *artwork = info[MPMediaItemPropertyArtwork];
+    UIImage *image = [artwork imageWithSize:CGSizeMake(64, 64)];
+    if (!image) return;
+    [SGRPalette paletteForImage:image request:(SGRPaletteRequest){0} completion:^(SGRPalette *palette) {
+        if (palette.edgeColor) SGRAccentSetAutoColor(palette.edgeColor);
+    }];
+}
+%end
+
 %ctor {
     if (!SGRedesignedUI()) return;
     sg_accent = chosen();
-    if (sg_accent >= 0) %init;
+    if (sg_accent >= 0 || SGRAccentAutoEnabled()) %init;
 }

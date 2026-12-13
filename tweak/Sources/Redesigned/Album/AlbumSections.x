@@ -56,6 +56,41 @@ static BOOL isKept(UIView *content) {
     return YES;
 }
 
+// The sections under the tracks that have a switch of their own, by the heading they draw. Spotify's
+// headings are in the app's language, so like the native look's these switches work in English only,
+// and a heading in another language is dropped like the rest.
+static const struct { __unsafe_unretained NSString *title; __unsafe_unretained NSString *key; BOOL prefix; } kSections[] = {
+    {@"More by ", SGRKeyAlbumHideMoreBy, YES},
+    {@"Related Music Videos", SGRKeyAlbumHideVideos, NO},
+    {@"Concerts", SGRKeyAlbumHideConcerts, NO},
+    {@"Merch", SGRKeyAlbumHideMerch, NO},
+    {@"You might also like", SGRKeyAlbumHideYouMightLike, NO},
+};
+
+static NSString *headingOf(UIView *content) {
+    __block NSString *found = nil;
+    SGForEachView(content, ^(UIView *v) {
+        if (found || ![v isKindOfClass:UILabel.class]) return;
+        NSString *text = [((UILabel *)v).text stringByTrimmingCharactersInSet:NSCharacterSet.whitespaceAndNewlineCharacterSet];
+        if (text.length > 1) found = text;
+    });
+    return found;
+}
+
+// YES when the section's own switch says it stays: a section the album's page offers and the Albums page
+// has switched back on.
+static BOOL sectionKept(UIView *content) {
+    NSString *heading = headingOf(content);
+    if (!heading.length) return NO;
+    for (size_t i = 0; i < sizeof(kSections) / sizeof(kSections[0]); i++) {
+        BOOL match = kSections[i].prefix
+            ? [heading.lowercaseString hasPrefix:kSections[i].title.lowercaseString]
+            : [heading caseInsensitiveCompare:kSections[i].title] == NSOrderedSame;
+        if (match) return !SGEnabled(kSections[i].key);
+    }
+    return NO;
+}
+
 // The content laid at `lead` down the cell, at the height it measured at, and the cell sized for both.
 // Kept on the cell so its own passes, which size the content to the cell again, do not undo it.
 static void settle(UICollectionViewCell *cell, CGFloat natural, CGFloat lead) {
@@ -99,7 +134,7 @@ static void logOnce(NSString *what) {
     }
     UICollectionViewLayoutAttributes *result = %orig;
     CGFloat natural = MAX(1, result.size.height);
-    if (isKept(content)) {
+    if (isKept(content) || sectionKept(content)) {
         settle(cell, natural, kLead);
         result.size = CGSizeMake(result.size.width, natural + kLead);
         logOnce(@"the album's own line and its copyright kept under the tracks");

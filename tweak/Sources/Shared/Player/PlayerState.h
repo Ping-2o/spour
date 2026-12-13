@@ -22,3 +22,6 @@ NSString *SGURIString(id uri);
 void SGAddPlayerStateObserver(id<SGPlayerStateObserver> observer);
 // The last state reported, nil before the player has reported one.
 SPTPlayerState *SGPlayerState(void);
+// The app's player, once it has added an observer to it (the same hook above watches the first one),
+// nil before. Commands sent to it are Spotify's own: pause, resume, skip, shuffle and repeat.
+id<SPTPlayer> SGPlayer(void);

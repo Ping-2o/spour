@@ -7,6 +7,8 @@
 @interface SGDSPCurveView : UIView
 // SGKeyDSPEqualizerGains or SGKeyDSPCompanderGains.
 - (instancetype)initWithKey:(NSString *)key;
+// Called as a band moves, so the page can update what it reads out.
+@property (nonatomic, copy) void (^changed)(void);
 // The stored gains again, and their curve.
 - (void)reload;
 // The height the table gives its row.

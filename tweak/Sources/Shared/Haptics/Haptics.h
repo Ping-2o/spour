@@ -21,6 +21,11 @@
 #define SGKeyMusicStrength @"spotifyglass.haptics.music.strength"
 // What Music Haptics plays along with, an SGMusicFollows.
 #define SGKeyMusicFollows @"spotifyglass.haptics.music.follows"
+// Keeps the taps and the rumble going while Spotify is in the background, as Apple Music's do.
+#define SGKeyMusicBackground @"spotifyglass.haptics.music.background"
+// A manual offset in milliseconds added to the measured output latency: positive plays later, for
+// headphones whose latency the session does not report.
+#define SGKeyMusicLatency @"spotifyglass.music-haptics.latency"
 // What the keys were called while this was the redesign's alone; the %ctors move them over.
 #define SGKeyControlHapticsWas @"spotifyglass.redesign.haptics.controls"
 #define SGKeyMusicHapticsWas @"spotifyglass.redesign.haptics.music"

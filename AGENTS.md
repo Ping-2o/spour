@@ -24,7 +24,7 @@ last three were the redesign's until they moved to `Shared/`, so their keys lost
 can be given, so `SGRedesignAvailable()` (`Core/SGUIMode.h`) holds it there: below 26 both
 `SGRedesignedUI()` and `SGRedesignedUIStored()` answer NO whatever is stored, the switch becomes a
 "Needs iOS 26" row and the tour greys its card out. The native look's floor is iOS 16.1, which is
-Spotify 9.1.78's own.
+Spotify 9.2.8's own.
 
 ## Where code goes (`tweak/Sources/`)
 

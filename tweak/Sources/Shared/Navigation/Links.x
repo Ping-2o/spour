@@ -13,8 +13,8 @@ id SGLinkDispatcher(void) {
 
 BOOL SGOpenSpotifyURI(NSURL *uri) {
     SPTLinkDispatcherImplementation *dispatcher = sg_linkDispatcher;
-    if (!uri || ![dispatcher respondsToSelector:@selector(navigateToURI:options:interactionID:)]) return NO;
-    [dispatcher navigateToURI:uri options:0 interactionID:nil];
+    if (!uri || ![dispatcher respondsToSelector:@selector(navigateToURI:options:reason:completionHandler:resultHandler:)]) return NO;
+    [dispatcher navigateToURI:uri options:0 reason:nil completionHandler:nil resultHandler:nil];
     return YES;
 }
 

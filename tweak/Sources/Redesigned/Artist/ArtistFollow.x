@@ -2,6 +2,7 @@
 // artist to the collection) rather than the Follow button, whose only state is its localized title.
 // The provider is the one Spotify's own code uses, kept weakly.
 #import "Core/SGCore.h"
+#import "Redesigned/Kit/SGRKit.h"
 #import "Artist.h"
 
 @protocol SGRCollectionState <NSObject>
@@ -45,30 +46,10 @@ static id currentProvider(void) {
     return provider;
 }
 
-%hook SPTCollectionPlatformImplementation
-- (id)initWithCosmosDataLoader:(id)loader isGatedEntityRelationsEnabled:(BOOL)gated {
-    id platform = %orig;
-    sg_platform = platform;
-    return platform;
-}
-- (id)stateProvider {
-    id provider = %orig;
-    keepProvider(provider);
-    return provider;
-}
-%end
-
 %hook _TtC23Collection_PlatformImpl22CollectionPlatformImpl
 - (id)stateProvider {
     id provider = %orig;
-    keepProvider(provider);
-    return provider;
-}
-%end
-
-%hook _TtC23Collection_PlatformImpl27CollectionPlatformMigration
-- (id)stateProvider {
-    id provider = %orig;
+    sg_platform = self;
     keepProvider(provider);
     return provider;
 }
@@ -120,15 +101,6 @@ static id currentProvider(void) {
 }
 %end
 
-// The Follow element asks Curation's provider, which wraps the collection one.
-%hook _TtC21Curation_PlatformImpl30CUPStateProviderImplementation
-- (id)subscribeCollectionStateForURL:(id)url inContext:(id)context completion:(id)completion {
-    Ivar ivar = class_getInstanceVariable(object_getClass(self), "collectionPlatformStateProvider");
-    if (ivar) keepProvider(object_getIvar(self, ivar));
-    return %orig;
-}
-%end
-
 #pragma mark - one subscription per page
 
 // Held by the page, so the subscription ends with it.
@@ -148,20 +120,70 @@ static id currentProvider(void) {
 
 static char kWatchKey;
 
-// The artist the page is for. The artist page's controllers carry no URI, but the header's ⋯ does:
-// Components.UI.ContextMenuButton-<artist id>.
-static NSURL *artistURI(UIView *page, NSString *moreIdentifier) {
-    for (UIResponder *responder = page; responder; responder = responder.nextResponder) {
-        if (![responder isKindOfClass:UIViewController.class] || ![responder respondsToSelector:@selector(spt_pageURI)]) continue;
-        id uri = [(id)responder performSelector:@selector(spt_pageURI)];
-        if ([uri isKindOfClass:NSURL.class] && [[uri absoluteString] hasPrefix:@"spotify:artist:"]) return uri;
+// The artist the page is for, from Spotify's side of it: the page controller's URI when it has one, else
+// the header's ⋯, Components.UI.ContextMenuButton-<artist id>. The artist's name is read where the header
+// draws it. `told` keeps what was last logged, so a page opening once says it once.
+@interface SGRArtistSpotifySide : NSObject
+@property (nonatomic, copy) NSString *artist;
+@property (nonatomic, strong) NSURL *uri;
+@property (nonatomic, copy) NSString *told;
+@property (nonatomic) BOOL answered;   // YES once the URI is known
+- (NSURL *)readPage:(UIView *)page more:(NSString *)moreIdentifier;
+@end
+
+@implementation SGRArtistSpotifySide
+
+static char kTitleKey;
+
+- (NSString *)nameOnPage:(UIView *)page {
+    UIView *title = SGRFindByIdentifier(page, @"Encore.AdaptiveTitle", &kTitleKey);
+    __block NSString *name = nil;
+    if (title) {
+        SGForEachView(title, ^(UIView *v) {
+            if (!name && [v isKindOfClass:UILabel.class]) name = ((UILabel *)v).text;
+        });
     }
-    NSString *prefix = @"Components.UI.ContextMenuButton-";
-    if (![moreIdentifier hasPrefix:prefix]) return nil;
-    NSString *identifier = [moreIdentifier substringFromIndex:prefix.length];
-    NSCharacterSet *base62 = [NSCharacterSet alphanumericCharacterSet].invertedSet;
-    if (identifier.length != 22 || [identifier rangeOfCharacterFromSet:base62].location != NSNotFound) return nil;
-    return [NSURL URLWithString:[@"spotify:artist:" stringByAppendingString:identifier]];
+    return name.length ? name : nil;
+}
+
+- (NSURL *)readPage:(UIView *)page more:(NSString *)moreIdentifier {
+    if (!_artist) _artist = [self nameOnPage:page];
+    if (!_uri) {
+        for (UIResponder *responder = page; responder; responder = responder.nextResponder) {
+            if (![responder isKindOfClass:UIViewController.class] || ![responder respondsToSelector:@selector(spt_pageURI)]) continue;
+            id uri = [(id)responder performSelector:@selector(spt_pageURI)];
+            if ([uri isKindOfClass:NSURL.class] && [[uri absoluteString] hasPrefix:@"spotify:artist:"]) {
+                _uri = uri;
+                break;
+            }
+        }
+    }
+    if (!_uri) {
+        NSString *prefix = @"Components.UI.ContextMenuButton-";
+        NSString *identifier = [moreIdentifier hasPrefix:prefix] ? [moreIdentifier substringFromIndex:prefix.length] : nil;
+        NSCharacterSet *base62 = [NSCharacterSet alphanumericCharacterSet].invertedSet;
+        if (identifier.length == 22 && [identifier rangeOfCharacterFromSet:base62].location == NSNotFound) {
+            _uri = [NSURL URLWithString:[@"spotify:artist:" stringByAppendingString:identifier]];
+        }
+    }
+    _answered = _uri != nil;
+    if (_uri && ![_told isEqualToString:_uri.absoluteString]) {
+        _told = _uri.absoluteString;
+        SGLog(@"redesign artist: Spotify side %@ (%@)", _told, _artist ?: @"no name");
+    }
+    return _uri;
+}
+
+@end
+
+static NSURL *artistURI(UIView *page, NSString *moreIdentifier) {
+    static char kSideKey;
+    SGRArtistSpotifySide *side = objc_getAssociatedObject(page, &kSideKey);
+    if (!side) {
+        side = [SGRArtistSpotifySide new];
+        objc_setAssociatedObject(page, &kSideKey, side, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+    }
+    return [side readPage:page more:moreIdentifier];
 }
 
 static void subscribe(SGRFollowWatch *watch, id provider) {
@@ -218,5 +240,7 @@ BOOL SGRArtistFollowing(UIView *page, NSString *moreIdentifier, BOOL *following,
 %ctor {
     if (!SGRedesignedUI()) return;
     %init;
-    SGRequireClasses(@[@"SPTCollectionPlatformState", @"_TtC23Collection_PlatformImpl35CollectionPlatformStateProviderImpl"]);
+    SGRequireClasses(@[@"SPTCollectionPlatformState",
+                        @"_TtC23Collection_PlatformImpl22CollectionPlatformImpl",
+                        @"_TtC23Collection_PlatformImpl35CollectionPlatformStateProviderImpl"]);
 }

@@ -8,7 +8,7 @@
 
 <p align="center">
   <img src="https://img.shields.io/badge/iOS-000000?style=for-the-badge&logo=ios&logoColor=white" alt="iOS">
-  <img src="https://img.shields.io/badge/Spotify-9.1.78-1ED760?style=for-the-badge&logo=spotify&logoColor=white" alt="Spotify 9.1.78">
+  <img src="https://img.shields.io/badge/Spotify-9.2.8-1ED760?style=for-the-badge&logo=spotify&logoColor=white" alt="Spotify 9.2.8">
   <img src="https://img.shields.io/badge/Objective--C-3A95E3?style=for-the-badge&logo=apple&logoColor=white" alt="Objective-C">
   <img src="https://img.shields.io/badge/GitHub_Actions-2671E5?style=for-the-badge&logo=githubactions&logoColor=white" alt="GitHub Actions">
 </p>
@@ -33,8 +33,8 @@
 A no-jailbreak Theos tweak that rebuilds Spotify for iOS in Liquid Glass, injected into your own
 decrypted IPA and signed with your own certificate.
 
-Built and tested on **Spotify 9.1.78** — use that version's IPA. The mod hooks Spotify's own classes,
-which change between releases, so another version may build and then break.
+Built and tested on **Spotify 9.2.8** — use that version's IPA. The previous input was 9.1.84. The mod
+hooks Spotify's own classes, which change between releases, so another version may build and then break.
 
 | | |
 |---|---|
@@ -55,7 +55,7 @@ Add the release source to [SideStore or Feather](https://raw.githubusercontent.c
 
 ## Build it
 
-Bring a decrypted **Spotify 9.1.78** IPA; you get an unsigned
+Bring a decrypted **Spotify 9.2.8** IPA; you get an unsigned
 `Spour-<mod version>.ipa` to sign with SideStore, Feather or any certificate signer. Each
 [release](https://github.com/Ping-2o/spour/releases) also carries the tweak's `.deb`.
 

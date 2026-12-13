@@ -24,6 +24,15 @@ with open(os.path.join(ours, "extract.actionsdata")) as f:
     added = json.load(f)
 
 merged = added if theirs is None else {**theirs, "actions": {**theirs["actions"], **added["actions"]}}
+# App Shortcuts (what Siri answers to) and their tile colour live beside the actions: the widget's
+# metadata has none, the tweak's provider does, and Spotify's own stay as they are.
+if theirs is not None and added.get("autoShortcuts"):
+    shortcuts = merged.setdefault("autoShortcuts", [])
+    for shortcut in added["autoShortcuts"]:
+        if shortcut not in shortcuts:
+            shortcuts.append(shortcut)
+    if "shortcutTileColor" in added:
+        merged["shortcutTileColor"] = added["shortcutTileColor"]
 
 with tempfile.TemporaryDirectory() as tmp:
     os.makedirs(os.path.join(tmp, os.path.dirname(member)))

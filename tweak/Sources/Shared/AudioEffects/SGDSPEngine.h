@@ -30,6 +30,8 @@ void SGDSPEngineCollect(SGDSPEngine *engine);
 #pragma mark - effects, the config side
 
 void SGDSPEngineSetOutput(SGDSPEngine *engine, double postGainDB, double limiterThresholdDB, double limiterReleaseMS);
+// -1 leaves the left channel, 1 the right, 0 both: a gain on each, smoothed over a block like the output gain.
+void SGDSPEngineSetBalance(SGDSPEngine *engine, double balance);
 // gains: each band's -1 ... 1 at `frequencies` (SGDSPEffects.h, the compander).
 void SGDSPEngineSetCompander(SGDSPEngine *engine, bool on, double timeConstant, const double frequencies[7], const double gains[7]);
 void SGDSPEngineSetBassBoost(SGDSPEngine *engine, bool on, double maxGainDB);

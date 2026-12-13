@@ -1,19 +1,18 @@
-// The object the player's own controls drive: the seek amounts are named in seconds by the
-// selectors themselves, so a gesture needs no unit of its own.
+// The object the player's own controls drive. 9.2.8 no longer exposes
+// SPTNowPlayingPlaybackControllerImplementation to ObjC: the same controls live on Now Playing's
+// StatefulPlayerImplementation, which is what this header names now.
 #import <Foundation/Foundation.h>
+#import "SPTPlayer.h"
 
-@interface SPTNowPlayingPlaybackControllerImplementation : NSObject
-- (void)seekForwardBySeconds:(double)seconds;
-- (void)seekBackwardBySeconds:(double)seconds;
-- (void)skipToNextWhileDragging:(BOOL)dragging;
-- (void)skipToPreviousWhileDragging:(BOOL)dragging;
-- (void)setPaused:(BOOL)paused;
-- (void)setGlobalShuffleMode:(BOOL)shuffling;
-- (void)toggleRepeatMode;
+@interface _TtC23NowPlaying_PlatformImpl28StatefulPlayerImplementation : NSObject
+@property (nonatomic, readonly) SPTPlayerState *playerState;
+@property (nonatomic, readonly) SPTPlayerRestrictions *restrictions;
 @property (nonatomic, readonly, getter=isPaused) BOOL paused;
-@property (nonatomic, readonly, getter=isShuffling) BOOL shuffling;
-@property (nonatomic, readonly) BOOL seekingAllowed;
-@property (nonatomic, readonly) BOOL canSkipNext;
-@property (nonatomic, readonly) BOOL disallowPausing;
-@property (nonatomic, readonly) BOOL disallowResuming;
+@property (nonatomic, readonly, getter=isShufflingContext) BOOL shufflingContext;
+- (void)setIsPaused:(BOOL)paused;
+- (void)setIsShufflingContext:(BOOL)shuffling;
+- (void)seekRelativeToCurrentPositionBy:(double)delta;
+- (void)skipToNextTrackTimes:(long long)times whileDragging:(BOOL)dragging;
+- (void)skipToPreviousTrackTimes:(long long)times whileDragging:(BOOL)dragging;
+- (void)setOptions:(SPTPlayerOptions *)options;
 @end

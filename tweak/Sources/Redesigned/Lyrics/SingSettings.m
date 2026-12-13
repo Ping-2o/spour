@@ -10,6 +10,7 @@
 #import "Shared/Sing/SGSingController.h"
 #import "Shared/Sing/SGSingModel.h"
 #import "Sing.h"
+#import "SGRSpatialVoice.h"
 
 // The model's size as the footer and the prompts say it, to the nearest ten megabytes.
 static NSString *aboutSize(void) {
@@ -135,7 +136,13 @@ static SGModSection *karaokeSection(void) {
 }
 
 UIViewController *SGRKaraokeSettingsPage(void) {
-    return [[SGModPage alloc] initWithTitle:@"Karaoke" intro:nil sections:@[karaokeSection()] footer:nil];
+    NSMutableArray<SGModSection *> *sections = [NSMutableArray arrayWithObject:karaokeSection()];
+    if (SGSingSupported()) {
+        SGModRow *spatial = SGPageRow(@"Spatial voice", ^UIViewController *{ return SGRSpatialVoiceSettingsPage(); });
+        spatial.subtitle = @"Place the song around you, and keep it there as you turn";
+        [sections addObject:SGSection(@"Spatial voice", @[spatial])];
+    }
+    return [[SGModPage alloc] initWithTitle:@"Karaoke" intro:nil sections:sections footer:nil];
 }
 
 // Beside the main page's row: what Sing would do now, or how far its model has come.

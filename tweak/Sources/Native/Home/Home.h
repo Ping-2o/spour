@@ -10,6 +10,7 @@
 #define SGHideHomePromo @"spotifyglass.hide.homePromo"
 #define SGHideHomePreviews @"spotifyglass.hide.homePreviews"
 #define SGHideHomeDJ @"spotifyglass.hide.homeDJ"
+#define SGHideHomeFriday @"spotifyglass.home.hideFriday"
 
 // Every setting the gradient is shaped by. One entry per setting in HomeGradientChoices.m holds the
 // names the Gradient page offers, the key it is stored under and the one it falls back to, so a

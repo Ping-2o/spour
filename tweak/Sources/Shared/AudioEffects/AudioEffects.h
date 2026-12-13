@@ -66,6 +66,17 @@
 #define SGKeyDSPTube                    @"spotifyglass.dsp.tube"
 #define SGKeyDSPTubeDrive               @"spotifyglass.dsp.tube.drive"          // dB
 
+// Left and right, -1 (left alone) through 0 to 1 (right alone).
+#define SGKeyDSPBalance                 @"spotifyglass.dsp.balance"
+
+// The last preset applied or saved, and the preset each output plays with while it is connected, as JSON
+// (output name -> preset id). The effects as set play on an output with none.
+#define SGKeyDSPPreset                  @"spotifyglass.dsp.preset"
+#define SGKeyDSPOutputPresets           @"spotifyglass.dsp.outputs"
+
+// The AutoEq correction chosen for the headphones, its model's name.
+#define SGKeyDSPHeadphone               @"spotifyglass.dsp.headphones"
+
 #pragma mark - values
 
 // A number setting's bounds, the value it has until set, and the step a slider moves it by.

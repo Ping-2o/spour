@@ -6,6 +6,7 @@
 // (Home_EvoPageImpl) and whose subtree names the section.
 #import "Core/SGCore.h"
 #import "Home.h"
+#import "HomeFriday.h"
 
 static const struct { __unsafe_unretained NSString *marker, *key; } sections[] = {
     {@"Home_AnchorsAndShortcutsKit", SGHideHomeShortcuts},
@@ -37,6 +38,10 @@ static NSString *hiddenKeyFor(UICollectionViewCell *cell) {
         if (!names) names = classNamesIn(cell);
         if ([names containsString:@"Home_EvoPageImpl"] && [names containsString:sections[i].marker]) return sections[i].key;
     }
+    // Friday's shelves are named only by their heading.
+    static SGHomeFridayState *friday;
+    if (!friday) friday = [SGHomeFridayState new];
+    if ([friday isFriday:cell]) return SGHideHomeFriday;
     return nil;
 }
 

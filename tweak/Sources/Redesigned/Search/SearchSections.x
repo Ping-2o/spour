@@ -64,9 +64,23 @@ static BOOL isBrowseCell(UIView *content) {
     return answer.boolValue;
 }
 
+static BOOL hasClassNamed(UIView *view, NSString *name, NSUInteger depth) {
+    if (!view || depth > 6) return NO;
+    if ([NSStringFromClass(view.class) containsString:name]) return YES;
+    for (UIView *sub in view.subviews) if (hasClassNamed(sub, name, depth + 1)) return YES;
+    return NO;
+}
+
+static BOOL isVideoCarousel(UIView *root) {
+    return hasClassNamed(root, @"WatchFeedCarouselEntryPoint", 0);
+}
+
 static SGRSearchKind kindOf(UIView *root) {
     if (!root) return SGRSearchKindPending;
-    return [root.accessibilityIdentifier isEqualToString:@"Components.UI.CategoryCardBrowse"] ? SGRSearchKindKeep : SGRSearchKindDrop;
+    if ([root.accessibilityIdentifier isEqualToString:@"Components.UI.CategoryCardBrowse"]) return SGRSearchKindKeep;
+    // The watch feed carousels are kept only when Search's "Short video carousels" switch is on.
+    if (SGRSearchOn(SGRKeySearchShowVideos) && isVideoCarousel(root)) return SGRSearchKindKeep;
+    return SGRSearchKindDrop;
 }
 
 // What a dropped cell holds, for the log: the first identifier in it, else its root's class.

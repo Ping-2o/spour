@@ -3,6 +3,9 @@
 // under the player, the sponsored playlist header, the sponsorship on the now playing bar, the
 // in-stream ad, and the sheets and cards that sell Premium. The two views are a fallback for a
 // header or banner already on screen before its service was silenced.
+//
+// 9.2.8's Swift services only expose -load to ObjC on some of them; a class whose -load is not in its
+// ObjC method list cannot be hooked, so it is not listed here rather than hooked in vain.
 #import "Core/SGCore.h"
 #import "AdBlock.h"
 
@@ -23,22 +26,10 @@ static void takeDown(UIView *view) {
 %hook _TtC29AdsNowPlaying_EmbeddedNPVImpl22EmbeddedNPVServiceImpl
 - (void)load { SGAdBlockCountOne(@"Ad services"); }
 %end
-%hook _TtC36AdsStandalone_LeavebehindAdsBaseImpl25LeavebehindAdsBaseService
-- (void)load { SGAdBlockCountOne(@"Ad services"); }
-%end
-%hook _TtC36AdsStandalone_LeavebehindAdsBaseImpl33LeavebehindAdsBaseInternalService
-- (void)load { SGAdBlockCountOne(@"Ad services"); }
-%end
 %hook _TtC35AdsEmbedded_AdsSponsoredContextImpl30AdsSponsoredContextServiceImpl
 - (void)load { SGAdBlockCountOne(@"Ad services"); }
 %end
 %hook _TtC48AdsEmbedded_AdsSponsoredContextNPBAttachmentImpl43AdsSponsoredContextNPBAttachmentServiceImpl
-- (void)load { SGAdBlockCountOne(@"Ad services"); }
-%end
-%hook _TtC42AdsEmbedded_AdsSponsoredPlaylistHeaderImpl37AdsSponsoredPlaylistHeaderServiceImpl
-- (void)load { SGAdBlockCountOne(@"Ad services"); }
-%end
-%hook _TtC20NativeAds_LoggerImpl26NativeAdsLoggerServiceImpl
 - (void)load { SGAdBlockCountOne(@"Ad services"); }
 %end
 // The leavebehind card among the player's scroll cards. It has no -load; its card is added the way
@@ -58,19 +49,7 @@ static void takeDown(UIView *view) {
 
 %group Upsells
 
-%hook _TtC19Upsells_ServiceImpl18UpsellsServiceImpl
-- (void)load { SGAdBlockCountOne(@"Upsell services"); }
-%end
-%hook _TtC31PremiumUpsell_UpsellServiceImpl17UpsellServiceImpl
-- (void)load { SGAdBlockCountOne(@"Upsell services"); }
-%end
 %hook _TtC45ReinventFree_ContextualUpsellPremiumPromoImpl39ContextualUpsellPremiumPromoServiceImpl
-- (void)load { SGAdBlockCountOne(@"Upsell services"); }
-%end
-%hook _TtC40Referrals_ReferralsUpsellCardElementImpl37ReferralsUpsellCardElementServiceImpl
-- (void)load { SGAdBlockCountOne(@"Upsell services"); }
-%end
-%hook _TtC31ReinventFree_DownloadUpsellImpl21DownloadUpsellService
 - (void)load { SGAdBlockCountOne(@"Upsell services"); }
 %end
 %hook _TtC28Jam_FreeHostedJamsUpsellImpl31FreeHostedJamsUpsellServiceImpl
@@ -113,12 +92,8 @@ static NSArray<NSString *> *adServiceClasses(void) {
         @"_TtC19AdsPlatform_AdsImpl14AdsServiceImpl",
         @"_TtC29AdsNowPlaying_InStreamAdsImpl18InStreamAdsService",
         @"_TtC29AdsNowPlaying_EmbeddedNPVImpl22EmbeddedNPVServiceImpl",
-        @"_TtC36AdsStandalone_LeavebehindAdsBaseImpl25LeavebehindAdsBaseService",
-        @"_TtC36AdsStandalone_LeavebehindAdsBaseImpl33LeavebehindAdsBaseInternalService",
         @"_TtC35AdsEmbedded_AdsSponsoredContextImpl30AdsSponsoredContextServiceImpl",
         @"_TtC48AdsEmbedded_AdsSponsoredContextNPBAttachmentImpl43AdsSponsoredContextNPBAttachmentServiceImpl",
-        @"_TtC42AdsEmbedded_AdsSponsoredPlaylistHeaderImpl37AdsSponsoredPlaylistHeaderServiceImpl",
-        @"_TtC20NativeAds_LoggerImpl26NativeAdsLoggerServiceImpl",
         @"_TtC32AdsEmbedded_EmbeddedCTACardsImpl23EmbeddedCTACardsService",
         @"_TtC18AdsPlatform_ECMKit37AdsSponsoredPlaylistHeaderCentralView",
     ];
@@ -126,11 +101,7 @@ static NSArray<NSString *> *adServiceClasses(void) {
 
 static NSArray<NSString *> *upsellServiceClasses(void) {
     return @[
-        @"_TtC19Upsells_ServiceImpl18UpsellsServiceImpl",
-        @"_TtC31PremiumUpsell_UpsellServiceImpl17UpsellServiceImpl",
         @"_TtC45ReinventFree_ContextualUpsellPremiumPromoImpl39ContextualUpsellPremiumPromoServiceImpl",
-        @"_TtC40Referrals_ReferralsUpsellCardElementImpl37ReferralsUpsellCardElementServiceImpl",
-        @"_TtC31ReinventFree_DownloadUpsellImpl21DownloadUpsellService",
         @"_TtC28Jam_FreeHostedJamsUpsellImpl31FreeHostedJamsUpsellServiceImpl",
         @"_TtC30Jam_FreeUserSkipUpsellPageImpl29FreeUserSkipUpsellPageService",
         @"_TtC38Jam_FreeUserShuffleUpsellSheetPageImpl37FreeUserShuffleUpsellSheetPageService",

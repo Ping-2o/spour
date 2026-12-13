@@ -9,6 +9,10 @@
 //     HomeCards.x      the Encore button every card is: shortcut tiles (HomeTiles.m), continuous corners on the
 //                      shelf covers, the DJ card at the card radius without its talking transcript
 //     HomeTiles.m      a shortcut tile's picture run across the tile, blurred behind its title
+//     HomeHero.h/.m    the Top picks hero: a shelf as a carousel of large cards, the cover colour behind
+//                      it, a mirror of each cover and the last shelf kept while the next loads
+//     HomeHero.x       the Top picks shelf (by section key) replaced by the hero at the same frame
+//     HomePreview.h/.m the settings preview of Home, and the ambient card it draws
 //     HomePerf.x       FLEX builds: the frames of each scroll of Home and the time the hooks above took
 //
 // Every hook installs only while Redesigned UI is on (SGRedesignedUI).
@@ -33,3 +37,6 @@ typedef NS_ENUM(NSUInteger, SGRHomeProbe) {
 };
 CFTimeInterval SGRHomeProbeBegin(void);
 void SGRHomeProbeEnd(SGRHomeProbe probe, CFTimeInterval began);
+
+// The redesign's Home settings page (HomeSettings.m).
+UIViewController *SGRHomeSettingsPage(void);

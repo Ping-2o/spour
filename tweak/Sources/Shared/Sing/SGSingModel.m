@@ -133,7 +133,10 @@ static void post(BOOL progress) {
 
 #pragma mark - the download
 
-@interface SGSingModelDelegate : NSObject <NSURLSessionDownloadDelegate>
+// The background session's delegate, and the store of what each of the five files has come to: the
+// class Chroma calls SGSingModelStore. It owns no state of its own beyond the session; the C API above
+// reads the arrays it fills.
+@interface SGSingModelStore : NSObject <NSURLSessionDownloadDelegate>
 @end
 
 static NSURLSession *session(void) {
@@ -141,7 +144,7 @@ static NSURLSession *session(void) {
         NSURLSessionConfiguration *configuration = [NSURLSessionConfiguration backgroundSessionConfigurationWithIdentifier:kSessionIdentifier];
         configuration.sessionSendsLaunchEvents = YES;
         configuration.discretionary = NO;
-        sg_session = [NSURLSession sessionWithConfiguration:configuration delegate:[SGSingModelDelegate new]
+        sg_session = [NSURLSession sessionWithConfiguration:configuration delegate:[SGSingModelStore new]
                                              delegateQueue:NSOperationQueue.mainQueue];
     }
     return sg_session;
@@ -275,7 +278,7 @@ static int indexOf(NSURLSessionTask *task) {
     return -1;
 }
 
-@implementation SGSingModelDelegate
+@implementation SGSingModelStore
 
 - (void)URLSession:(NSURLSession *)session downloadTask:(NSURLSessionDownloadTask *)task didWriteData:(int64_t)written
  totalBytesWritten:(int64_t)total totalBytesExpectedToWrite:(int64_t)expected {

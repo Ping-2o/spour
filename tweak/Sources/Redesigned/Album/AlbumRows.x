@@ -23,7 +23,7 @@ static const CGFloat kHairline = 0.5;
 
 static char kRowKey, kSubtitleKey, kLineKey, kAlbumHeaderKey, kAlbumParentKey, kAlbumArtistsKey;
 static char kOriginalSubtitleKey, kAppliedSubtitleKey;
-static char kExplicitStateKey;
+static char kExplicitStateKey, kNumberAlphaKey;
 
 static NSString *normalizedArtist(NSString *artist) {
     NSString *trimmed = [artist stringByTrimmingCharactersInSet:NSCharacterSet.whitespaceAndNewlineCharacterSet];
@@ -113,8 +113,7 @@ static void clearSurface(UIView *view) {
     if (color && SGIsBaseSurface(color.CGColor)) view.backgroundColor = UIColor.clearColor;
 }
 
-static void applyHairline(UIView *row) {
-    CALayer *line = objc_getAssociatedObject(row, &kLineKey);
+static void applyHairline(UIView *row) {    CALayer *line = objc_getAssociatedObject(row, &kLineKey);
     if (!line) {
         line = [CALayer layer];
         line.zPosition = 1;
@@ -130,6 +129,25 @@ static void applyHairline(UIView *row) {
     [CATransaction setDisableActions:YES];
     line.frame = frame;
     [CATransaction commit];
+}
+
+// The track's number, which Spotify draws at the leading edge of an album row. The switch takes it
+// away by alpha rather than hidden: the row is laid out by the element framework, and a hidden
+// arranged view is what traps some of Spotify's stacks (docs/tweaks.md). A label only counts as the
+// number when it is short, all digits and near the leading edge, so a title that happens to start
+// with a year is not taken for it.
+static UILabel *numberIn(UIView *row) {
+    CGFloat edge = CGRectGetWidth(row.bounds) * 0.2;
+    for (UIView *view in row.subviews) {
+        if (![view isKindOfClass:UILabel.class]) continue;
+        UILabel *label = (UILabel *)view;
+        if (CGRectGetMinX(label.frame) > edge) continue;
+        NSString *text = [label.text stringByTrimmingCharactersInSet:NSCharacterSet.whitespaceAndNewlineCharacterSet];
+        if (!text.length || text.length > 3) continue;
+        if ([text stringByTrimmingCharactersInSet:NSCharacterSet.decimalDigitCharacterSet].length) continue;
+        return label;
+    }
+    return nil;
 }
 
 static void applyRow(UIView *cell, UIView *page) {
@@ -157,6 +175,22 @@ static void applyRow(UIView *cell, UIView *page) {
     });
 
     applyHairline(row);
+
+    UILabel *number = numberIn(row);
+    if (number) {
+        BOOL show = SGEnabled(SGRKeyAlbumTrackNumbers);
+        NSNumber *original = objc_getAssociatedObject(number, &kNumberAlphaKey);
+        if (!show) {
+            if (!original) {
+                original = @(number.alpha);
+                objc_setAssociatedObject(number, &kNumberAlphaKey, original, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+            }
+            number.alpha = 0;
+        } else if (original) {
+            number.alpha = original.doubleValue;
+            objc_setAssociatedObject(number, &kNumberAlphaKey, nil, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+        }
+    }
 }
 
 // Which cells of Element_List belong to an album's track list, answered once per content class: the same

@@ -9,8 +9,8 @@ static NSString *const kLatestRelease = @"spotifyglass.update.spour.latest";
 
 static BOOL sg_running;
 
-@implementation SGUpdateRelease
-@end
+// SGUpdateRelease is implemented in Shared/Updater/SGUpdater.m, where the updater's models live;
+// defining it twice here made this file an incomplete implementation of the shared interface.
 
 // "0.14.1" against "0.15": the numbers position by position, a missing one counting zero.
 static BOOL isNewer(NSString *candidate, NSString *current) {

@@ -6,6 +6,9 @@
 #define SGKeyGestureSplit @"spotifyglass.gestures.split"
 #define SGKeyGestureStep @"spotifyglass.gestures.step"
 #define SGKeyGestureZones @"spotifyglass.gestures.zones"
+// Holding either side of the cover seeks, faster the longer it is held; seconds per second.
+#define SGKeyGestureHold @"spotifyglass.gestures.hold"
+#define SGKeyGestureHoldSpeed @"spotifyglass.gestures.hold.speed"
 
 typedef NS_ENUM(NSInteger, SGGestureAction) {
     SGGestureNothing = 0,
@@ -45,3 +48,6 @@ void SGGestureSetObserver(void (^observer)(SGGestureAction action));
 // Puts the double tap on `host`, the view the player's grid covers, while the switch is on; again on
 // every layout pass of the host, so taps Spotify adds later still wait for it. Main thread.
 void SGGestureAttach(UIView *host);
+
+// Puts the hold on `host` as well: holding either side of it seeks that way while the switch is on.
+void SGHoldAttach(UIView *host);

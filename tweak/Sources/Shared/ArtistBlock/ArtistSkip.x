@@ -1,9 +1,8 @@
 // Skips a track by a blocked artist the moment the player moves onto it, whatever started it: the
 // queue, autoplay, a radio or a tap. The track is read off SPTEsperantoPlayer, the app's player,
-// which the now playing bar asks for its state from launch on; the full screen player's playback
-// controller only exists while that player does, so it is the skip's first choice, not the source. A
-// track change is heard from the lock screen's now playing info, which Spotify sets on every track.
-// A track is looked at once, so an update within it does not skip twice.
+// which the now playing bar asks for its state from launch on. A track change is heard from the lock
+// screen's now playing info, which Spotify sets on every track. A track is looked at once, so an
+// update within it does not skip twice.
 #import <MediaPlayer/MediaPlayer.h>
 #import "Core/SGCore.h"
 #import "ArtistBlock.h"
@@ -11,7 +10,7 @@
 #import "Headers/SPTNowPlayingPlaybackController.h"
 
 static __weak id sg_player;
-static __weak SPTNowPlayingPlaybackControllerImplementation *sg_controller;
+static __weak _TtC23NowPlaying_PlatformImpl28StatefulPlayerImplementation *sg_controller;
 static NSString *sg_seenTrack;
 
 static SPTPlayerTrack *playingTrack(BOOL explain) {
@@ -51,12 +50,12 @@ static NSDictionary *blockedArtistOf(SPTPlayerTrack *track) {
 }
 
 static void skip(SPTPlayerTrack *track, NSDictionary *artist) {
-    SPTNowPlayingPlaybackControllerImplementation *controller = sg_controller;
+    _TtC23NowPlaying_PlatformImpl28StatefulPlayerImplementation *controller = sg_controller;
     id player = sg_player;
-    if (controller.canSkipNext) {
-        [controller skipToNextWhileDragging:NO];
-    } else if ([player respondsToSelector:@selector(skipToNextTrack)]) {
-        [(id<SPTPlayer>)player skipToNextTrack];
+    if (controller && !controller.restrictions.disallowSkippingToNextTrack) {
+        [controller skipToNextTrackTimes:1 whileDragging:NO];
+    } else if ([player respondsToSelector:@selector(skipToNextTrackWithOptions:)]) {
+        [(id<SPTPlayer>)player skipToNextTrackWithOptions:nil];
     } else {
         SGLog(@"artist block: %@ by %@ cannot be skipped", track.trackTitle, artist[SGArtistName]);
         return;
@@ -84,8 +83,8 @@ static void trackMayHaveChanged(void) {
 }
 %end
 
-%hook SPTNowPlayingPlaybackControllerImplementation
-- (id)initWithPlayer:(id)player testManager:(id)manager inStreamClient:(id)client {
+%hook _TtC23NowPlaying_PlatformImpl28StatefulPlayerImplementation
+- (id)init {
     id controller = %orig;
     sg_controller = controller;
     return controller;
@@ -102,5 +101,5 @@ static void trackMayHaveChanged(void) {
 
 %ctor {
     %init;
-    SGRequireClasses(@[@"SPTEsperantoPlayer", @"SPTNowPlayingPlaybackControllerImplementation", @"MPNowPlayingInfoCenter"]);
+    SGRequireClasses(@[@"SPTEsperantoPlayer", @"_TtC23NowPlaying_PlatformImpl28StatefulPlayerImplementation", @"MPNowPlayingInfoCenter"]);
 }

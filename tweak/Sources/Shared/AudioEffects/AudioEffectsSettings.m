@@ -28,6 +28,7 @@ static const SGDSPNumberKey kNumbers[] = {
     {SGKeyDSPStereoWideLevel,   {0, 100, 60, 1}},
     {SGKeyDSPCrossfeedMode,     {0, 2, 2, 1}},     // libbs2b's own default
     {SGKeyDSPTubeDrive,         {0, 18, 4, 0.5}},
+    {SGKeyDSPBalance,           {-1, 1, 0, 0.05}},
 };
 
 static NSDictionary<NSString *, NSString *> *stringDefaults(void) {

@@ -31,6 +31,8 @@
 #import "Shared/LockScreenArtwork/SGArtworkFile.h"
 #import "Shared/LockScreenArtwork/SGCanvas.h"
 #import "Album.h"
+#import "AlbumParts.h"
+#import "AlbumNotes.h"
 
 // How much of the cover's height the dissolve into the field covers, and the scrim over the top of it that
 // keeps the status bar and the back button legible on a bright picture. The playlist's numbers: one page.
@@ -112,6 +114,88 @@ static void watch(UIView *view, const void *key, void (^laidOut)(UIView *view)) 
     SGRObserveLayout(view, laidOut);
 }
 
+#pragma mark - the page's bookkeeping
+
+static char kPlaceKey, kTakenOutKey, kLatestBoxKey, kProbeKey, kNotesKey, kNotesTextKey;
+
+// Where the header's pieces are, kept on the header and filled on every pass (AlbumParts.h).
+static SGRAlbumPlace *placeOf(UIView *header) {
+    SGRAlbumPlace *place = objc_getAssociatedObject(header, &kPlaceKey);
+    if (!place) {
+        place = [SGRAlbumPlace new];
+        objc_setAssociatedObject(header, &kPlaceKey, place, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+    }
+    return place;
+}
+
+// What this page took out of Spotify's drawing, kept on the page so two album pages never write to the
+// same view: the one on screen takes its own, and one pushed over it finds them already taken.
+static SGRAlbumTakenOut *takenOutOf(UIView *page) {
+    SGRAlbumTakenOut *taken = objc_getAssociatedObject(page, &kTakenOutKey);
+    if (!taken) {
+        taken = [SGRAlbumTakenOut new];
+        taken.views = @[];
+        taken.ties = @{};
+        objc_setAssociatedObject(page, &kTakenOutKey, taken, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+    }
+    return taken;
+}
+
+static void takeOut(UIView *page, UIView *view) {
+    if (!page || !view) return;
+    SGRAlbumTakenOut *taken = takenOutOf(page);
+    NSString *key = [NSString stringWithFormat:@"%p", view];
+    // Once per page: the registry is what this page took, not how many passes took it again.
+    if (taken.ties[key]) return;
+    NSMutableDictionary *ties = [taken.ties mutableCopy];
+    ties[key] = @1;
+    taken.ties = ties;
+    taken.views = [taken.views arrayByAddingObject:view];
+}
+
+// The latest pinned ⋯ of a page: a new one replaces the old without the page keeping a second
+// reference to it, and a page that comes back keeps the one it had.
+static SGRLatestBox *latestBoxOf(UIView *page) {
+    SGRLatestBox *box = objc_getAssociatedObject(page, &kLatestBoxKey);
+    if (!box) {
+        box = [SGRLatestBox new];
+        objc_setAssociatedObject(page, &kLatestBoxKey, box, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+    }
+    return box;
+}
+
+// A zero-height marker across the header: its own pass records the width the header gives it, so the
+// page can tell a width change (a rotation, a split view) from a pass that only moved things.
+static SGRAlbumWidthProbe *probeOf(UIView *header) {
+    SGRAlbumWidthProbe *probe = objc_getAssociatedObject(header, &kProbeKey);
+    if (!probe) {
+        probe = [[SGRAlbumWidthProbe alloc] initWithFrame:CGRectZero];
+        probe.userInteractionEnabled = NO;
+        probe.backgroundColor = UIColor.clearColor;
+        probe.accessibilityElementsHidden = YES;
+        objc_setAssociatedObject(header, &kProbeKey, probe, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+    }
+    if (probe.superview != header) [header insertSubview:probe atIndex:0];
+    probe.frame = CGRectMake(0, 0, header.bounds.size.width, 0);
+    return probe;
+}
+
+// The album's editors' notes, as the page already has them: a label of the page whose identifier says it
+// is a description, and long enough to be a note rather than a word of metadata. Spotify's own page keeps
+// them in its footer (Album_PageImpl.FooterStructuredData); nothing is fetched here.
+static NSString *albumNote(UIView *page) {
+    __block NSString *found = nil;
+    SGForEachView(page, ^(UIView *view) {
+        if (found || ![view isKindOfClass:UILabel.class]) return;
+        NSString *identity = view.accessibilityIdentifier.lowercaseString;
+        if (![identity containsString:@"description"] && ![identity containsString:@"notes"] && ![identity containsString:@"blurb"]) return;
+        NSString *text = [((UILabel *)view).text stringByTrimmingCharactersInSet:NSCharacterSet.whitespaceAndNewlineCharacterSet];
+        if (text.length > 20) found = text;
+    });
+    return found;
+}
+
+
 #pragma mark - the cover, full bleed
 
 // The picture across the top of the page with the field showing through the bottom of it. Two gradients
@@ -125,6 +209,8 @@ static void watch(UIView *view, const void *key, void (^laidOut)(UIView *view)) 
 - (void)followCover:(UIImageView *)source;
 // Apple Music's square animated cover over the picture, where it has one. The same album again is a no-op.
 - (void)findMotionOf:(NSString *)album by:(NSString *)artist;
+// The CD behind the cover (SGRKeyAlbumCover with CD), or nothing. Idempotent; cheap to call on every pass.
+- (void)showDisc:(BOOL)shown;
 @end
 
 static char kReadyContext;
@@ -137,6 +223,9 @@ static char kReadyContext;
     AVQueuePlayer *_player;
     AVPlayerLooper *_looper;
     AVPlayerLayer *_motion;
+    CAGradientLayer *_disc;
+    BOOL _discShown;
+    SGRAlbumCoverRead *_coverRead;
 }
 
 - (instancetype)initWithFrame:(CGRect)frame {
@@ -200,7 +289,66 @@ static char kReadyContext;
     CGFloat fade = round(bounds.size.height * kDissolve);
     _dissolve.frame = CGRectMake(0, bounds.size.height - fade, bounds.size.width, fade);
     _motion.frame = bounds;
+    if (_disc && !_disc.hidden) {
+        // The disc comes out to the right of the cover, a little lower than its middle, so half of it
+        // shows past the picture's edge the way a CD leaves its sleeve.
+        CGFloat side = MIN(bounds.size.height * 0.82, bounds.size.width * 0.62);
+        _disc.frame = CGRectMake(bounds.size.width - side * 0.56, bounds.size.height - side * 0.92, side, side);
+        _disc.cornerRadius = side / 2;
+    }
     [CATransaction commit];
+}
+
+// The CD: a silver conic gradient behind the cover's right edge (SGRKeyAlbumCover with CD). Nothing is
+// downloaded for it and nothing spins by itself: the shine is the gradient's angle, and the motion the
+// settings offer is the animated cover the disc can show (SGRKeyAlbumDiscMotion).
+- (void)showDisc:(BOOL)shown {
+    if (shown && !_disc) {
+        _disc = [CAGradientLayer layer];
+        _disc.type = kCAGradientLayerConic;
+        _disc.startPoint = CGPointMake(0.5, 0.5);
+        _disc.endPoint = CGPointMake(0.5, 1);
+        _disc.colors = @[(id)[UIColor colorWithWhite:0.62 alpha:1].CGColor,
+                         (id)[UIColor colorWithWhite:0.92 alpha:1].CGColor,
+                         (id)[UIColor colorWithWhite:0.48 alpha:1].CGColor,
+                         (id)[UIColor colorWithWhite:0.88 alpha:1].CGColor,
+                         (id)[UIColor colorWithWhite:0.62 alpha:1].CGColor];
+        _disc.locations = @[@0, @0.22, @0.5, @0.78, @1];
+        _disc.zPosition = 0.75;
+        _disc.opacity = 0.96;
+        [self.layer addSublayer:_disc];
+    }
+    BOOL was = _discShown;
+    _discShown = shown;
+    if (_disc) _disc.hidden = !shown;
+    if (!_disc || !shown || was) {
+        if (!shown) [_disc removeAnimationForKey:@"spin"];
+        [self setNeedsLayout];
+        return;
+    }
+    // Slides out of the sleeve as the page opens, and turns while the CD's own motion is on. Both are
+    // motion: Reduce Motion keeps the disc still where it is.
+    if (SGEnabled(SGRKeyAlbumDiscSlide) && !SGRReduceMotion()) {
+        [CATransaction begin];
+        [CATransaction setAnimationDuration:0.45];
+        _disc.transform = CATransform3DMakeTranslation(-34, 0, 0);
+        _disc.opacity = 0;
+        [CATransaction commit];
+        [CATransaction begin];
+        [CATransaction setAnimationDuration:0.5];
+        _disc.transform = CATransform3DIdentity;
+        _disc.opacity = 0.96;
+        [CATransaction commit];
+    }
+    if (SGEnabled(SGRKeyAlbumDiscMotion) && !SGRReduceMotion()) {
+        CABasicAnimation *spin = [CABasicAnimation animationWithKeyPath:@"transform.rotation.z"];
+        spin.fromValue = @0;
+        spin.toValue = @(2 * M_PI);
+        spin.duration = 14;
+        spin.repeatCount = HUGE_VALF;
+        [_disc addAnimation:spin forKey:@"spin"];
+    }
+    [self setNeedsLayout];
 }
 
 - (void)didMoveToWindow {
@@ -303,6 +451,17 @@ static char kReadyContext;
     UIImage *image = source.image;
     if (!image || source.bounds.size.width < kMinCover || _picture.image == image) return;
     _picture.image = image;
+    // What this read was: the cover's own class and size, the colour the page takes from it and how
+    // long the hero waited for it. Kept on the hero, not logged per pass.
+    if (!_coverRead) {
+        _coverRead = [SGRAlbumCoverRead new];
+        _coverRead.kind = @"album";
+        _coverRead.start = CACurrentMediaTime();
+    }
+    _coverRead.source = NSStringFromClass(source.class);
+    _coverRead.color = SGRAlbumFieldColor(self);
+    _coverRead.ms = (CACurrentMediaTime() - _coverRead.start) * 1000;
+    _coverRead.final = YES;
     // The page's field takes its colour from the same picture.
     SGRAlbumSetArtwork(self, image);
     SGRRevealMark(SGRAlbumPageOf(self), SGRRevealPicture);
@@ -352,10 +511,23 @@ static void applyHero(UIView *header, UIView *cover, CGFloat bottom) {
         SGLog(@"redesign album: hero %.0fpt across the top of the header", height);
     }
     if (height < kMinHero) return;
-    setFrame(hero, CGRectMake(0, 0, header.bounds.size.width, height));
+    // Full bleed by default; a card with the field around it when the Albums page asks for that.
+    BOOL full = SGEnabled(SGRKeyAlbumFullCover);
+    CGFloat margin = full ? 0 : SGRSideMargin;
+    setFrame(hero, CGRectMake(margin, 0, MAX(0, header.bounds.size.width - 2 * margin), height));
+    hero.layer.cornerRadius = full ? 0 : SGRRadiusCard;
     hero.fieldColor = SGRAlbumFieldColor(header);
+    // A width change makes the cached height stale; the probe has the width of the last pass.
+    SGRAlbumWidthProbe *probe = objc_getAssociatedObject(header, &kProbeKey);
+    if (probe.appliedWidth > 0 && fabs(probe.appliedWidth - header.bounds.size.width) > 0.5) {
+        objc_setAssociatedObject(hero, &kHeroHeightKey, nil, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+    }
+    // The CD is the "With CD" cover style, and its own switch.
+    [hero showDisc:SGInt(SGRKeyAlbumCover, 0) == 1 && SGEnabled(SGRKeyAlbumDisc)];
 
     [hero followCover:coverImageIn(cover)];
+    UIView *page = SGRAlbumPageOf(header);
+    if (page) takeOut(page, cover);
     conceal(cover);
 }
 
@@ -435,18 +607,31 @@ static SGRHeaderInfo *applyInfo(UIView *header, UIView *page) {
     // (issue #56).
     [info showCreatorLink:parent];
 
-    // More, pinned over the page rather than left in the header, which is blanked and scrolls away.
-    SGRPinnedMore(page, &kPinnedMoreKey, SGRFindByIdentifier(header, @"Components.UI.ContextMenuButton*", &kMoreKey));
+    // More, pinned over the page rather than left in the header, which is blanked and scrolls away. The
+    // box keeps the latest one: a page that lays out again finds a new mirror button each pass, and only
+    // the last is ever on screen.
+    SGRLatestBox *latest = latestBoxOf(page);
+    latest.button = SGRPinnedMore(page, &kPinnedMoreKey, SGRFindByIdentifier(header, @"Components.UI.ContextMenuButton*", &kMoreKey));
 
     UIView *play = floatingIn(page, @"header-play-button", &kPlayKey);
     UIView *shuffle = floatingIn(page, @"Components.UI.ShuffleButton", &kShuffleKey);
     UIView *add = SGRFindByIdentifier(header, @"Components.UI.AddToButton", &kAddKey);
     UIView *download = add ? nil : SGRFindByIdentifier(header, @"DownloadButton.Granular*", &kDownloadKey);
+    // The page's own colour for Play, or the accent when the Albums page asks for it.
+    UIColor *playColor = SGEnabled(SGRKeyAlbumAccentPlay) ? SGRAccent() : SGRAlbumFieldColor(header);
     [info showShuffle:shuffle play:play trailing:add ?: download
-     trailingFallback:[UIImage systemImageNamed:add ? @"plus" : @"arrow.down"] playColor:SGRAlbumFieldColor(header)];
+     trailingFallback:[UIImage systemImageNamed:add ? @"plus" : @"arrow.down"] playColor:playColor];
     // Only what the two floating buttons draw goes: a concealed layer still sends the actions the row fires.
-    if (play) conceal(wrapperFor(play, page));
-    if (shuffle) conceal(wrapperFor(shuffle, page));
+    if (play) {
+        UIView *wrapper = wrapperFor(play, page);
+        takeOut(page, wrapper);
+        conceal(wrapper);
+    }
+    if (shuffle) {
+        UIView *wrapper = wrapperFor(shuffle, page);
+        takeOut(page, wrapper);
+        conceal(wrapper);
+    }
     // The kind and the date are waited for too: arriving late they pushed the title up by a line.
     if (name && play && length) SGRRevealMark(page, SGRRevealHeader);
 
@@ -468,6 +653,19 @@ static SGRHeaderInfo *applyInfo(UIView *header, UIView *page) {
               firstText(parent) ?: @"nobody", metadataText(metadata) ?: @"no metadata", shuffle ? @"found" : @"missing",
               play ? @"found" : @"missing", add ? @"add" : (download ? @"download" : @"nothing on the right"));
     }
+
+    // What the header had to place, for the passes after this one: the cover and the title it may sit
+    // beside, the block they are in, and the sizes this pass measured.
+    UIView *cover = SGRFindByIdentifier(header, @"CreativeWorkPlatform.Components.UI.ArtWorkElement.WithCoverArt", &kCoverKey);
+    SGRAlbumPlace *place = placeOf(header);
+    place.titleRow = title;
+    place.cover = cover;
+    place.spacerParent = title.superview;
+    place.headerSize = header.bounds.size;
+    place.headerViews = header.subviews.count;
+    place.pageViews = page.subviews.count;
+    place.spacer = (cover && title) ? MAX(0, CGRectGetMinY(title.frame) - CGRectGetMaxY(cover.frame)) : 0;
+    place.beside = (cover && title) && CGRectGetMinX(title.frame) >= CGRectGetMaxX(cover.frame) - 1;
     return info;
 }
 
@@ -498,12 +696,48 @@ static void applyWash(UIView *page) {
     }
 }
 
+// The editors' notes under Play (SGRKeyAlbumNotesPlace 0), or nothing: the notes' own sheet opens the
+// whole text. The Kit's header lays its content on its bottom edge, so the notes take the bottom of the
+// header and the info gets what is left -- the title and the row move up by exactly the notes' height.
+// The text is the page's own (albumNote), so nothing is fetched and nothing is invented when there is none.
+static void applyNotes(UIView *header, UIView *page, SGRHeaderInfo *info) {
+    SGRAlbumNotes *notes = objc_getAssociatedObject(header, &kNotesKey);
+    BOOL wanted = !SGHidden(SGRKeyAlbumHideNotes) && SGInt(SGRKeyAlbumNotesPlace, 0) == 0;
+    NSString *note = wanted ? albumNote(page) : nil;
+    if (!note.length) {
+        if (notes) {
+            [notes removeFromSuperview];
+            objc_setAssociatedObject(header, &kNotesKey, nil, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+            objc_setAssociatedObject(header, &kNotesTextKey, nil, OBJC_ASSOCIATION_COPY_NONATOMIC);
+        }
+        return;
+    }
+    NSString *kept = objc_getAssociatedObject(header, &kNotesTextKey);
+    if (!notes || ![kept isEqualToString:note]) {
+        [notes removeFromSuperview];
+        UIView *title = SGRFindByIdentifier(header, @"CreativeWorkPlatform.Components.UI.TitleRow", &kTitleKey);
+        UIView *parent = SGRFindByIdentifier(header, @"CreativeWorkPlatform.Components.UI.ParentRow", &kParentKey);
+        notes = [[SGRAlbumNotes alloc] initWithAlbum:firstText(title) artist:firstText(parent) blurb:note full:NO];
+        objc_setAssociatedObject(header, &kNotesKey, notes, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+        objc_setAssociatedObject(header, &kNotesTextKey, note, OBJC_ASSOCIATION_COPY_NONATOMIC);
+        [header addSubview:notes];
+        SGLog(@"redesign album: the editors' notes under the album's line");
+    }
+    CGFloat width = MAX(0, header.bounds.size.width - 2 * SGRSideMargin);
+    CGFloat height = [notes heightForWidth:width];
+    if (height <= 0) return;
+    notes.frame = CGRectMake(SGRSideMargin, header.bounds.size.height - height, width, height);
+    info.frame = CGRectMake(0, 0, header.bounds.size.width, MAX(0, header.bounds.size.height - height));
+}
+
 static void applyHeader(UIView *header, UIView *page) {
     if (!SGRFindByIdentifier(header, @"CreativeWorkPlatform.Components.UI.TitleRow", &kTitleKey)) return;
     // An album's page: its curtain waits for all of it (AlbumField.x put it up).
     SGRRevealHold(page, SGRRevealPage);
     applyWash(page);
+    probeOf(header);
     SGRHeaderInfo *info = applyInfo(header, page);
+    applyNotes(header, page, info);
 
     // The picture reaches to where the content's top is at rest, plus the title and the artist. The header at
     // rest is the tallest it has been, so the picture does not change size as the header loads or scrolls.

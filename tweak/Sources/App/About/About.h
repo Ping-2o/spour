@@ -1,14 +1,9 @@
 // About: the latest Spour release on GitHub, checked silently and cached for six hours.
 #import <UIKit/UIKit.h>
 #import "Settings/SGModPage.h"
-
-extern NSString *const SGUpdateCheckedNotification;   // on the main thread, after a check ends either way
-
-// The latest stable GitHub release.
-@interface SGUpdateRelease : NSObject
-@property (nonatomic, copy) NSString *version;   // without the tag's v
-@property (nonatomic, copy) NSString *url;       // the release page, where the .deb is
-@end
+// SGUpdateRelease lives in Shared/Updater/SGUpdater.h with the rest of the updater's models, so the
+// update page and this check read the same one.
+#import "Shared/Updater/SGUpdater.h"
 
 SGUpdateRelease *SGUpdateNewestRelease(void);
 NSString *SGUpdateVersion(void);  // nil unless GitHub has a release newer than this build
@@ -34,3 +29,4 @@ void SGImportSettings(void);
 SGModRow *SGAppIconRow(void);
 
 UIViewController *SGAboutPage(void);   // the Mod page
+UIViewController *SGAccountPage(void); // the Plus pass and the account rows

@@ -30,6 +30,7 @@
 // is held from the page, so they are still there to fire once the list has scrolled past them.
 #import "Core/SGCore.h"
 #import "Redesigned/Kit/SGRKit.h"
+#import "Redesigned/Games/SGGamesSheet.h"
 #import "Playlist.h"
 
 NSString *const SGRPlaylistCurationIdentifier = @"PlaylistCuration.Row.CurationActionsToolbar";
@@ -213,19 +214,21 @@ void SGRPlaylistTakeCuration(UIView *cell) {
 
 @interface SGRMenuBlock : UIView
 @property (nonatomic, weak) UIViewController *menu;
+@property (nonatomic, weak) UIView *page;
 - (void)showSort:(UIView *)sort mix:(UIView *)mix;
 - (CGFloat)wantedHeight;
 @end
 
 @implementation SGRMenuBlock {
-    SGRMenuRow *_sort, *_mix;
+    SGRMenuRow *_sort, *_mix, *_games;
 }
 
 - (instancetype)initWithFrame:(CGRect)frame {
     if (!(self = [super initWithFrame:frame])) return nil;
     _sort = [[SGRMenuRow alloc] initWithFrame:CGRectZero];
     _mix = [[SGRMenuRow alloc] initWithFrame:CGRectZero];
-    for (SGRMenuRow *row in @[_sort, _mix]) {
+    _games = [[SGRMenuRow alloc] initWithFrame:CGRectZero];
+    for (SGRMenuRow *row in @[_sort, _mix, _games]) {
         row.hidden = YES;
         [row addTarget:self action:@selector(sgr_rowTapped:) forControlEvents:UIControlEventTouchUpInside];
         [self addSubview:row];
@@ -241,21 +244,23 @@ void SGRPlaylistTakeCuration(UIView *cell) {
     _mix.pill = mix;
     if (sort) [_sort showWord:pillWord(sort) symbol:@"arrow.up.arrow.down"];
     if (mix) [_mix showWord:pillWord(mix) symbol:@"slider.horizontal.3"];
+    [_games showWord:@"Games" symbol:@"gamecontroller.fill"];
     _sort.hidden = sort == nil;
     _mix.hidden = mix == nil;
+    _games.hidden = self.page == nil;
     [self setNeedsLayout];
 }
 
 - (CGFloat)wantedHeight {
     CGFloat height = 0;
-    for (SGRMenuRow *row in @[_sort, _mix]) height += row.hidden ? 0 : kRowHeight;
+    for (SGRMenuRow *row in @[_sort, _mix, _games]) height += row.hidden ? 0 : kRowHeight;
     return height;
 }
 
 - (void)layoutSubviews {
     [super layoutSubviews];
     CGFloat y = 0;
-    for (SGRMenuRow *row in @[_sort, _mix]) {
+    for (SGRMenuRow *row in @[_sort, _mix, _games]) {
         if (row.hidden) continue;
         row.frame = CGRectMake(0, y, self.bounds.size.width, kRowHeight);
         y += kRowHeight;
@@ -266,6 +271,10 @@ void SGRPlaylistTakeCuration(UIView *cell) {
 // first and the pill is fired once it has: firing under an open sheet would put Spotify's next sheet behind
 // this one.
 - (void)sgr_rowTapped:(SGRMenuRow *)row {
+    if (row == _games) {
+        [self sgr_openGames];
+        return;
+    }
     UIView *pill = row.pill;
     UIViewController *menu = self.menu;
     void (^fire)(void) = ^{
@@ -280,6 +289,24 @@ void SGRPlaylistTakeCuration(UIView *cell) {
     UIViewController *presented = menu.navigationController ?: menu;
     if (presented.presentingViewController) [presented dismissViewControllerAnimated:YES completion:fire];
     else fire();
+}
+
+// Games opens a sheet of its own rather than firing a pill: the playlist page it was read from goes
+// under it, so the menu closes first and the sheet is presented from what the menu was on.
+- (void)sgr_openGames {
+    UIView *page = self.page;
+    UIViewController *menu = self.menu;
+    if (!page || !menu) return;
+    SGGamesSheet *sheet = [[SGGamesSheet alloc] initWithSource:page];
+    UIViewController *presented = menu.navigationController ?: menu;
+    UIViewController *host = presented.presentingViewController ?: presented;
+    if (presented.presentingViewController) {
+        [presented dismissViewControllerAnimated:YES completion:^{
+            [host presentViewController:sheet animated:YES completion:nil];
+        }];
+    } else {
+        [presented presentViewController:sheet animated:YES completion:nil];
+    }
 }
 
 @end
@@ -355,6 +382,7 @@ static void install(UIViewController *menu) {
     UIView *sort = nil, *mix = nil;
     pillsIn(objc_getAssociatedObject(page, &kToolbarKey), &sort, &mix);
     sort = objc_getAssociatedObject(page, &kSortKey) ?: sort;
+    block.page = page;
     [block showSort:sort mix:mix];
     // Nothing to show yet is not an answer: the page fills in as it lays out, and the next pass is asked
     // again rather than the sheet being written off.

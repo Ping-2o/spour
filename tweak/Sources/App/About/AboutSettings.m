@@ -45,6 +45,9 @@ UIViewController *SGAboutPage(void) {
     if (appIcon) [sections addObject:SGSection(nil, @[withSymbol(appIcon, @"app")])];
     [sections addObjectsFromArray:@[
         SGSection(nil, @[
+            withSymbol(SGPageRow(@"Account", ^UIViewController *{ return SGAccountPage(); }), @"person.crop.circle"),
+        ]),
+        SGSection(nil, @[
             withSymbol(SGPageRow(@"Licenses", ^UIViewController *{ return SGLicensesPage(); }), @"doc.text"),
             withSymbol(SGActionRow(@"Welcome tour", nil, ^{ SGShowOnboarding(); }), @"map"),
         ]),

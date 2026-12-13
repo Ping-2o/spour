@@ -75,6 +75,13 @@ static atomic_uint_fast64_t sg_skipped;   // renders whose buffers were not laid
 // The strength's factor and what is followed, set on the main thread, read on the player thread.
 static atomic_uint_fast64_t sg_strengthBits;
 static atomic_int sg_follows;
+static atomic_int sg_latencyOffsetMs;
+// Whether Music Haptics may keep playing outside Spotify (the In the background switch), and what
+// the Vibrations preview reads: the level last heard, when, and how many hits there have been.
+static atomic_bool sg_background;
+static atomic_uint_fast32_t sg_previewLevel;
+static atomic_uint_fast64_t sg_previewAt;
+static atomic_uint sg_previewHits;
 
 static SGMusicEvent sg_ring[kRingSize];
 static atomic_uint sg_head, sg_tail;   // head moved by the render thread, tail by the player thread
@@ -101,15 +108,46 @@ static SGMusicAnalyzer sg_analyzer;
 static float sg_mono[kMonoFrames];
 
 static void pushEvent(const SGMusicEvent *event, void *context) {
+    // The Vibrations preview reads this without the ring: the last level and its time, and a count
+    // of the hits, so a card can follow the song without taking events from the player thread.
+    if (event->kind == SGMusicEventLevel) {
+        uint32_t bits;
+        float value = event->intensity;
+        memcpy(&bits, &value, sizeof bits);
+        atomic_store_explicit(&sg_previewLevel, bits, memory_order_relaxed);
+        atomic_store_explicit(&sg_previewAt, event->hostTime, memory_order_relaxed);
+    } else {
+        atomic_fetch_add_explicit(&sg_previewHits, 1, memory_order_relaxed);
+    }
     unsigned head = atomic_load_explicit(&sg_head, memory_order_relaxed);
-    unsigned tail = atomic_load_explicit(&sg_tail, memory_order_relaxed);
+    // Acquire: the consumer's tail store, and with it the slots it has finished reading, are seen
+    // before this event is written into one.
+    unsigned tail = atomic_load_explicit(&sg_tail, memory_order_acquire);
     if (head - tail >= kRingSize) return;
     sg_ring[head & (kRingSize - 1)] = *event;
-    atomic_store_explicit(&sg_head, head + 1, memory_order_relaxed);
+    // Release: the event is in the ring before the head that publishes it.
+    atomic_store_explicit(&sg_head, head + 1, memory_order_release);
 }
 
-static inline float sampleAt(const void *data, UInt32 index, UInt32 bytes, BOOL isFloat, UInt32 fraction) {
-    if (bytes == 4) {
+// For the Vibrations preview (VibrationsScene.h): the level the analyzer last sent, for a moment
+// after it, and the count of hits so far. Safe from any thread.
+void SGVibrationsLive(float *level, BOOL *rumble, NSUInteger *hits) {
+    float value = 0;
+    if (sg_secondsPerTick > 0) {
+        uint64_t at = atomic_load_explicit(&sg_previewAt, memory_order_relaxed);
+        // Signed: the render timestamp can be a moment ahead of now.
+        double age = ((double)mach_absolute_time() - (double)at) * sg_secondsPerTick;
+        if (at && age >= 0 && age < 0.15) {
+            uint32_t bits = (uint32_t)atomic_load_explicit(&sg_previewLevel, memory_order_relaxed);
+            memcpy(&value, &bits, sizeof value);
+        }
+    }
+    if (level) *level = value;
+    if (rumble) *rumble = value > 0.05f;
+    if (hits) *hits = atomic_load_explicit(&sg_previewHits, memory_order_relaxed);
+}
+
+static inline float sampleAt(const void *data, UInt32 index, UInt32 bytes, BOOL isFloat, UInt32 fraction) {    if (bytes == 4) {
         if (isFloat) return ((const float *)data)[index];
         int32_t value = ((const int32_t *)data)[index];
         return fraction ? (float)((double)value / (double)(1u << fraction)) : (float)(value / 2147483648.0);
@@ -333,7 +371,7 @@ static void stopEngine(void) {
 // When `hostTime`'s sound is heard, in the engine's clock; `lead` is how far ahead of now that is.
 static NSTimeInterval engineTime(uint64_t hostTime, double *lead) {
     double now = hostSeconds(mach_absolute_time());
-    double heard = hostSeconds(hostTime) + loadDouble(&sg_latencyBits) - kHapticLead;
+    double heard = hostSeconds(hostTime) + loadDouble(&sg_latencyBits) + atomic_load(&sg_latencyOffsetMs) / 1000.0 - kHapticLead;
     *lead = heard - now;
     return sg_engine.currentTime + MAX(0, *lead);
 }
@@ -473,7 +511,8 @@ static void *playerLoop(void *unused) {
         @autoreleasepool {
             double now = hostSeconds(mach_absolute_time());
             if (!atomic_load(&sg_listening)) {
-                atomic_store(&sg_tail, atomic_load(&sg_head));
+                // Dropping everything: take the head with acquire, give the tail back with release.
+                atomic_store_explicit(&sg_tail, atomic_load_explicit(&sg_head, memory_order_acquire), memory_order_release);
                 stopEngine();
                 idle = YES;
                 continue;
@@ -482,7 +521,8 @@ static void *playerLoop(void *unused) {
             BOOL rumbles = follows != SGMusicFollowsBeat, snares = follows != SGMusicFollowsBass;
             if (!rumbles) stopRumble(CHHapticTimeImmediate);
             BOOL any = NO;
-            unsigned head = atomic_load(&sg_head), tail = atomic_load(&sg_tail);
+            // Acquire: an event is in the ring before the head that published it.
+            unsigned head = atomic_load_explicit(&sg_head, memory_order_acquire), tail = atomic_load_explicit(&sg_tail, memory_order_relaxed);
             if (tail != head && startEngine()) {
                 for (; tail != head; tail++) {
                     SGMusicEvent event = sg_ring[tail & (kRingSize - 1)];
@@ -495,7 +535,8 @@ static void *playerLoop(void *unused) {
                 }
                 any = YES;
             }
-            atomic_store(&sg_tail, head);
+            // Release: every slot read is finished before the producer is given them back.
+            atomic_store_explicit(&sg_tail, head, memory_order_release);
             if (any) {
                 lastEvent = now;
                 idle = NO;
@@ -522,12 +563,12 @@ static void readLatency(void) {
 }
 
 static void updateListening(void) {
-    // The switch is the only gate. The foreground used to be one, on the belief that iOS plays no
-    // haptics for a background app, but Core Haptics keeps playing while the app's audio session is
-    // active: Spotify playing in the background keeps its session, so the taps and the rumble follow
-    // the music onto the lock screen and into other apps, the way Apple Music's Music Haptics does.
-    // No sound renders, no events arrive, and the engine is shut down after its idle wait anyway.
-    BOOL listening = atomic_load(&sg_enabled);
+    // The switch is the only gate in the foreground. In the background, the In the background
+    // switch is a second one: with it off, the taps and the rumble stop when Spotify leaves the
+    // screen and come back with it. Core Haptics keeps playing while the app's audio session is
+    // active, so nothing else has to stop them.
+    BOOL backgrounded = UIApplication.sharedApplication.applicationState == UIApplicationStateBackground;
+    BOOL listening = atomic_load(&sg_enabled) && (!backgrounded || atomic_load(&sg_background));
     if (atomic_exchange(&sg_listening, listening) == listening) return;
     if (listening) {
         atomic_fetch_add(&sg_generation, 1);
@@ -554,11 +595,14 @@ void SGSetMusicHapticsEnabled(BOOL on) {
 static void readSettings(void) {
     storeDouble(&sg_strengthBits, SGHapticsStrength(SGKeyMusicStrength));
     atomic_store(&sg_follows, (int)SGMusicHapticsFollows());
+    atomic_store(&sg_latencyOffsetMs, (int)MAX(-200, MIN(200, SGInt(SGKeyMusicLatency, 0))));
+    atomic_store(&sg_background, SGEnabled(SGKeyMusicBackground));
 }
 
 void SGMusicHapticsSettingsChanged(void) {
     if (!sg_wake) return;
     readSettings();
+    updateListening();
     // A rumble that is not to play any more stops now rather than with the next event.
     dispatch_semaphore_signal(sg_wake);
 }
@@ -596,4 +640,11 @@ void SGMusicHapticsSettingsChanged(void) {
     [center addObserverForName:AVAudioSessionRouteChangeNotification object:nil queue:NSOperationQueue.mainQueue usingBlock:^(NSNotification *note) {
         if (atomic_load(&sg_listening)) readLatency();
     }];
+    // In the background the In the background switch decides whether the haptics go on; coming
+    // back, they do.
+    for (NSString *name in @[UIApplicationDidEnterBackgroundNotification, UIApplicationWillEnterForegroundNotification]) {
+        [center addObserverForName:name object:nil queue:NSOperationQueue.mainQueue usingBlock:^(NSNotification *note) {
+            updateListening();
+        }];
+    }
 }

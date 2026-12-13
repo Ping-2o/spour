@@ -31,6 +31,7 @@
 #import "Core/SGCore.h"
 #import "Redesigned/Kit/SGRKit.h"
 #import "Playlist.h"
+#import "PlaylistParts.h"
 #import <objc/message.h>
 
 // How much of the cover's height the dissolve into the field covers, and the scrim over the top of it that
@@ -43,6 +44,7 @@ static const CGFloat kMinHero = 120, kMinCover = 80;
 static char kCoverKey, kMetaKey, kPlayKey, kLayoutKey, kToolbarKey, kScrimKey, kBarScrimKey;
 static char kShuffleKey, kAddKey, kDownloadKey, kInfoKey, kBlockHeightKey, kBlockWatchedKey;
 static char kHeroKey, kHeroHeightKey, kRestPlaneKey, kRowKey, kRowWatchedKey, kMoreKey, kCreatorKey, kPinnedMoreKey, kSortKey;
+static char kPlaceKey, kFindAskedKey;
 
 #pragma mark - finding things
 
@@ -317,8 +319,12 @@ static NSString *lengthIn(UIView *block) {
 // formatListType liked-songs).
 static void showPlaylist(SGRHeaderInfo *info, UIView *block, UIView *root, id model) {
     NSString *title = modelString(model, @"playlistName") ?: firstText(block, nil);
-    [info showTitle:title creator:creatorIn(block) length:lengthIn(block)
-              about:plainText(modelString(model, @"playlistDescription"))];
+    // Creator picture: nothing of the redesign's draws one yet -- the creator line is text, and the
+    // facepile Spotify draws is in the block that is concealed whole -- so the switch is stored and
+    // has nothing to hide until SGRHeaderInfo draws a picture. Length and description hide here.
+    NSString *length = SGFlag(SGRKeyPlaylistHideLine, NO) ? nil : lengthIn(block);
+    NSString *about = SGFlag(SGRKeyPlaylistHideDescription, NO) ? nil : plainText(modelString(model, @"playlistDescription"));
+    [info showTitle:title creator:creatorIn(block) length:length about:about];
 
     BOOL liked = [modelString(model, @"formatListType") isEqualToString:@"liked-songs"];
     BOOL own = modelFlag(model, @"isOwnedBySelf", YES) || liked;
@@ -326,8 +332,12 @@ static void showPlaylist(SGRHeaderInfo *info, UIView *block, UIView *root, id mo
     UIView *play = SGRFindByIdentifier(root, @"header-play-button", &kPlayKey);
     UIView *save = own ? nil : SGRFindByIdentifier(block, @"Components.UI.AddToButton", &kAddKey);
     UIView *download = save ? nil : SGRFindByIdentifier(block, @"DownloadButton.Granular*", &kDownloadKey);
+    // Play is the field's colour unless the accent switch asks for the accent, which is unset while
+    // Spotify's own green is kept, and then the field's colour is still the readable one.
+    UIColor *playColor = SGRPlaylistFieldColor(info);
+    if (SGFlag(SGRKeyPlaylistAccentPlay, NO)) playColor = SGRAccentColor() ?: playColor;
     [info showShuffle:shuffle play:play trailing:save ?: download
-     trailingFallback:[UIImage systemImageNamed:save ? @"plus" : @"arrow.down"] playColor:SGRPlaylistFieldColor(info)];
+     trailingFallback:[UIImage systemImageNamed:save ? @"plus" : @"arrow.down"] playColor:playColor];
     // Only what the button draws goes: a concealed layer still sends the actions the capsule fires.
     conceal(play);
 
@@ -373,6 +383,10 @@ static void reapplyOnPass(UIView *view, const void *key, UIView *block, UIView *
 // loads and shows parts of it again when Play is pressed, so everything of Spotify's in it is concealed on every
 // pass and again from the block's own pass; concealing is idempotent and costs nothing once done.
 static SGRHeaderInfo *applyInfo(UIView *block, UIView *headerRoot, UIViewController *headerVC) {
+    // Header style 1 keeps Spotify's own block, so nothing of the redesign's is drawn in it and nothing
+    // of Spotify's is concealed. Read once: concealing is meant not to come undone, so a style changed
+    // while the page is open takes effect on the next one.
+    if (SGInt(SGRKeyPlaylistHeaderStyle, 0) == 1) return nil;
     // One per page, kept on the header's root: if Spotify ever hands over another block, the same view moves
     // into it rather than a second one being drawn beside the first.
     SGRHeaderInfo *info = objc_getAssociatedObject(headerRoot, &kInfoKey);
@@ -389,8 +403,22 @@ static SGRHeaderInfo *applyInfo(UIView *block, UIView *headerRoot, UIViewControl
         if (sub != info) conceal(sub);
     }
     // The page's width, centred on the screen: Spotify's block is 16pt narrower than the page (386 of 402).
-    CGFloat x = -[block convertPoint:CGPointZero toView:headerRoot].x;
-    CGRect frame = CGRectMake(round(x), 0, headerRoot.bounds.size.width, block.bounds.size.height);
+    // The widths and the block's frame are kept on the page's place (PlaylistParts.h), so a pass can read
+    // back what the last one measured instead of walking the page again.
+    SGRPlaylistPlace *place = objc_getAssociatedObject(headerRoot, &kPlaceKey);
+    if (!place) {
+        place = [SGRPlaylistPlace new];
+        objc_setAssociatedObject(headerRoot, &kPlaceKey, place, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+    }
+    place.headerVC = headerVC;
+    place.block = block;
+    place.page = SGRPlaylistPageOf(block);
+    place.rootWidth = headerRoot.bounds.size.width;
+    place.listWidth = SGRFindByIdentifier(place.page, SGRPlaylistListIdentifier, NULL).bounds.size.width;
+    place.blockX = round(-[block convertPoint:CGPointZero toView:headerRoot].x);
+    place.blockSize = CGSizeMake(headerRoot.bounds.size.width, block.bounds.size.height);
+    place.at = CACurrentMediaTime();
+    CGRect frame = CGRectMake(place.blockX, 0, place.blockSize.width, place.blockSize.height);
     if (!CGRectEqualToRect(info.frame, frame)) info.frame = frame;
     showPlaylist(info, block, headerRoot, viewModelOf(headerVC));
 
@@ -414,19 +442,24 @@ static void glassUp(UIView *box, const void *key) {
     SGRGlassCapsuleInside(box, key, size, NO);
 }
 
-static void applyToolbar(UIView *headerRoot) {
+static UIView *applyToolbar(UIView *headerRoot) {
     static char kFieldKey, kSortBoxKey, kFieldGlassKey, kSortGlassKey;
     UIView *toolbar = SGRFindByIdentifier(headerRoot, @"Components.Header.UI.Toolbar.Content", &kToolbarKey);
-    if (!toolbar) return;
+    if (!toolbar) return nil;
     UIView *field = SGRFindByIdentifier(toolbar, @"Components.Header.UI.Toolbar.SearchField", &kFieldKey);
-    glassUp(field, &kFieldGlassKey);
-    glassUp(SGRFindByIdentifier(toolbar, @"Components.Header.UI.Toolbar.ButtonContainer", &kSortBoxKey), &kSortGlassKey);
+    // Glass controls off leaves Spotify's own grey boxes: the field and the sort button stay Spotify's
+    // controls either way, so only their look changes.
+    if (SGFlag(SGRKeyPlaylistGlassControls, YES)) {
+        glassUp(field, &kFieldGlassKey);
+        glassUp(SGRFindByIdentifier(toolbar, @"Components.Header.UI.Toolbar.ButtonContainer", &kSortBoxKey), &kSortGlassKey);
+    }
     static BOOL logged;
     if (!logged && field.window) {
         logged = YES;
         SGLog(@"redesign playlist: find field %@ in glass, %.0fx%.0f", field.accessibilityLabel,
               field.bounds.size.width, field.bounds.size.height);
     }
+    return field;
 }
 
 // Two scrims Spotify fades in under the navigation bar as the page scrolls, each tinted with its own colour
@@ -510,10 +543,30 @@ static UIView *blockIn(UIView *layout, UIView *cover, UIView *fullbleed) {
     return block;
 }
 
+// Pulling the page down opens its search field, the way the Music app does: the field is Spotify's own,
+// in the header's toolbar, so it is only asked to become first responder, once per pull.
+static void pullToFind(UIView *field, CGFloat stretch, UIView *headerRoot) {
+    if (!field || !SGFlag(SGRKeyPlaylistPullToFind, NO)) return;
+    BOOL pulled = stretch > 80;
+    BOOL was = [objc_getAssociatedObject(headerRoot, &kFindAskedKey) boolValue];
+    if (pulled == was) return;
+    objc_setAssociatedObject(headerRoot, &kFindAskedKey, @(pulled), OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+    if (!pulled) return;
+    UIView *text = field;
+    if (![text isKindOfClass:UITextField.class] && ![text isKindOfClass:UITextView.class]) {
+        for (UIView *v in field.subviews) if ([v isKindOfClass:UITextField.class]) { text = v; break; }
+    }
+    if ([text canBecomeFirstResponder]) [text becomeFirstResponder];
+}
+
 static void applyHeader(UIView *layout) {
     UIViewController *headerVC = SGRPlaylistHeaderOf(layout);
     UIView *headerRoot = headerVC.viewIfLoaded;
     if (!headerRoot) return;
+    // Header style 1 is Spotify's own header, kept whole: no field over it, no wash or scrim concealed, no
+    // block replaced. The page's artwork field still sits behind it (PlaylistField.x) and shows where
+    // Spotify's own is clear.
+    if (SGInt(SGRKeyPlaylistHeaderStyle, 0) == 1) return;
 
     // A playlist's artwork square, or a mix's full bleed picture where there is no square. Either way it is
     // the view the picture is read from and the view that is concealed once the hero is drawing it.
@@ -523,7 +576,7 @@ static void applyHeader(UIView *layout) {
     if (!block) return;
 
     UIView *plane = applyBackground(layout);
-    applyToolbar(headerRoot);
+    UIView *field = applyToolbar(headerRoot);
     applyScrims(headerRoot);
     SGRHeaderInfo *info = applyInfo(block, headerRoot, headerVC);
 
@@ -546,8 +599,11 @@ static void applyHeader(UIView *layout) {
         rest = block.bounds.size.height;
         objc_setAssociatedObject(block, &kBlockHeightKey, @(rest), OBJC_ASSOCIATION_RETAIN_NONATOMIC);
     }
-    CGFloat reach = rest - SGRHeaderInfoBottom - [info contentHeightForWidth:info.bounds.size.width] + SGRHeaderInfoTitleRise;
-    if (cover) applyHero(layout, cover, plane, block, reach, stretch);
+    CGFloat reach = info ? rest - SGRHeaderInfoBottom - [info contentHeightForWidth:info.bounds.size.width] + SGRHeaderInfoTitleRise : 0;
+    // Full screen cover off leaves Spotify's artwork square where it is, so the hero is not made and the
+    // square is not concealed. The field behind the page stays either way.
+    if (cover && SGFlag(SGRKeyPlaylistFullCover, YES)) applyHero(layout, cover, plane, block, reach, stretch);
+    pullToFind(field, stretch, headerRoot);
 }
 
 // The content layout of the page `root` belongs to, kept weakly on it: the header lays out on every step of

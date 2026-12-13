@@ -1,12 +1,15 @@
 // The Gestures page: the grid over a player-shaped preview, a cell tapped to say what a double tap
-// there does, under it the split, the seek step and a reset.
+// there does, under it the split, the seek step and a reset; then the hold on the cover and head
+// gestures, with the two heads at the top of their section.
 #import "Core/SGCore.h"
 #import "Settings/SGPage.h"
 #import "Settings/SGPageStyle.h"
 #import "Gestures.h"
+#import "HeadGestures.h"
 
 static const CGFloat kPreviewHeight = 260;
 static const CGFloat kPreviewRatio = 0.46;   // a phone, standing
+static const CGFloat kHeadsHeight = 100;
 
 static NSString *cellLabel(SGGestureAction action) {
     if (action == SGGestureSeekBack) return [NSString stringWithFormat:@"−%gs", SGGestureStep()];
@@ -103,6 +106,7 @@ static NSString *cellLabel(SGGestureAction action) {
     SGZoneGridView *_grid;
     UIView *_header;
     UIView *_footer;
+    SGHeadGesturesPreview *_heads;
 }
 
 - (instancetype)init {
@@ -123,6 +127,8 @@ static NSString *cellLabel(SGGestureAction action) {
     _header.autoresizingMask = UIViewAutoresizingFlexibleWidth;
     [_header addSubview:_grid];
     self.tableView.tableHeaderView = _header;
+    _heads = [[SGHeadGesturesPreview alloc] initWithFrame:CGRectMake(0, 0, 0, kHeadsHeight)];
+    _heads.autoresizingMask = UIViewAutoresizingFlexibleWidth;
     _footer = SGNote(@"Spotify's own buttons keep their taps.");
     self.tableView.tableFooterView = _footer;
 }
@@ -139,6 +145,7 @@ static NSString *cellLabel(SGGestureAction action) {
 
 - (void)refresh {
     [_grid reload];
+    [_heads refresh];
     [self.tableView reloadData];
 }
 
@@ -159,14 +166,78 @@ static NSString *cellLabel(SGGestureAction action) {
     [self presentViewController:sheet animated:YES completion:nil];
 }
 
+#pragma mark - head gestures
+
+- (void)pickHeadActionFor:(SGHeadGestureKind)kind {
+    NSArray<NSString *> *names = SGHeadActionNames();
+    NSString *key = kind == SGHeadGestureKindNod ? SGKeyHeadNod : SGKeyHeadShake;
+    UIAlertController *sheet = [UIAlertController alertControllerWithTitle:kind == SGHeadGestureKindNod ? @"Double nod" : @"Shake your head"
+                                                                  message:nil
+                                                           preferredStyle:UIAlertControllerStyleActionSheet];
+    [names enumerateObjectsUsingBlock:^(NSString *name, NSUInteger index, BOOL *stop) {
+        [sheet addAction:[UIAlertAction actionWithTitle:name style:UIAlertActionStyleDefault handler:^(UIAlertAction *action) {
+            SGSetInt(key, (NSInteger)index);
+            [self refresh];
+        }]];
+    }];
+    [sheet addAction:[UIAlertAction actionWithTitle:@"Cancel" style:UIAlertActionStyleCancel handler:nil]];
+    sheet.popoverPresentationController.sourceView = _heads;
+    sheet.popoverPresentationController.sourceRect = _heads.bounds;
+    [self presentViewController:sheet animated:YES completion:nil];
+}
+
+- (void)pickSensitivity {
+    NSArray<NSString *> *names = SGHeadSensitivityNames();
+    UIAlertController *sheet = [UIAlertController alertControllerWithTitle:@"Sensitivity"
+                                                                  message:nil
+                                                           preferredStyle:UIAlertControllerStyleActionSheet];
+    [names enumerateObjectsUsingBlock:^(NSString *name, NSUInteger index, BOOL *stop) {
+        [sheet addAction:[UIAlertAction actionWithTitle:name style:UIAlertActionStyleDefault handler:^(UIAlertAction *action) {
+            SGSetInt(SGKeyHeadSensitivity, (NSInteger)index);
+            [self refresh];
+        }]];
+    }];
+    [sheet addAction:[UIAlertAction actionWithTitle:@"Cancel" style:UIAlertActionStyleCancel handler:nil]];
+    sheet.popoverPresentationController.sourceView = _heads;
+    sheet.popoverPresentationController.sourceRect = _heads.bounds;
+    [self presentViewController:sheet animated:YES completion:nil];
+}
+
+- (void)open:(UIViewController *)page {
+    UINavigationController *nav = [[UINavigationController alloc] initWithRootViewController:page];
+    page.navigationItem.rightBarButtonItem = [[UIBarButtonItem alloc] initWithBarButtonSystemItem:UIBarButtonSystemItemDone
+                                                                                         target:self action:@selector(closeSheet)];
+    [self presentViewController:nav animated:YES completion:nil];
+}
+
+- (void)closeSheet {
+    [self dismissViewControllerAnimated:YES completion:nil];
+}
+
+- (void)forgetLearned {
+    UIAlertController *alert = [UIAlertController alertControllerWithTitle:@"Forget learned gestures?"
+        message:@"The nods and shakes learned from your movement go; the rest of the settings stay."
+        preferredStyle:UIAlertControllerStyleAlert];
+    [alert addAction:[UIAlertAction actionWithTitle:@"Forget" style:UIAlertActionStyleDestructive handler:^(UIAlertAction *action) {
+        SGHeadGesturesForgetLearned();
+        [self refresh];
+    }]];
+    [alert addAction:[UIAlertAction actionWithTitle:@"Cancel" style:UIAlertActionStyleCancel handler:nil]];
+    [self presentViewController:alert animated:YES completion:nil];
+}
+
+#pragma mark - the table
+
 - (NSInteger)numberOfSectionsInTableView:(UITableView *)table {
-    return 4;
+    return 6;
 }
 
 - (NSInteger)tableView:(UITableView *)table numberOfRowsInSection:(NSInteger)section {
     switch (section) {
         case 1: return (NSInteger)SGGestureSplitNames().count;
         case 2: return (NSInteger)SGGestureStepChoices().count;
+        case 3: return 2;
+        case 4: return SGFlag(SGKeyHeadGestures, NO) ? 8 : 1;
         default: return 1;
     }
 }
@@ -174,11 +245,14 @@ static NSString *cellLabel(SGGestureAction action) {
 - (UIView *)tableView:(UITableView *)table viewForHeaderInSection:(NSInteger)section {
     if (section == 1) return SGSectionHeader(table, @"Split");
     if (section == 2) return SGSectionHeader(table, @"Seek step");
+    if (section == 3) return SGSectionHeader(table, @"Hold");
+    if (section == 4) return _heads;
     return nil;
 }
 
 - (CGFloat)tableView:(UITableView *)table heightForHeaderInSection:(NSInteger)section {
-    return section == 1 || section == 2 ? SGSectionHeaderHeight : SGSectionGap;
+    if (section == 4) return kHeadsHeight;
+    return section >= 1 && section <= 3 ? SGSectionHeaderHeight : SGSectionGap;
 }
 
 - (CGFloat)tableView:(UITableView *)table heightForFooterInSection:(NSInteger)section {
@@ -211,6 +285,76 @@ static NSString *cellLabel(SGGestureAction action) {
             }
             break;
         }
+        case 3:
+            if (path.row == 0) {
+                SGFillCell(cell, @"Hold either side of the cover", @"Seeks while held", nil, nil);
+                UISwitch *toggle = [UISwitch new];
+                toggle.onTintColor = SGGreen();
+                toggle.on = SGFlag(SGKeyGestureHold, NO);
+                [toggle addTarget:self action:@selector(holdToggled:) forControlEvents:UIControlEventValueChanged];
+                cell.accessoryView = toggle;
+            } else {
+                NSInteger rate = MAX(1, MIN(12, SGInt(SGKeyGestureHoldSpeed, 4)));
+                SGFillCell(cell, [NSString stringWithFormat:@"Seek speed · %ld×", (long)rate], nil, nil, nil);
+                UISlider *slider = [UISlider new];
+                slider.minimumValue = 1;
+                slider.maximumValue = 12;
+                slider.value = (float)rate;
+                slider.frame = CGRectMake(0, 0, 150, 32);
+                [slider addTarget:self action:@selector(holdSpeedChanged:) forControlEvents:UIControlEventValueChanged];
+                cell.accessoryView = slider;
+                cell.selectionStyle = UITableViewCellSelectionStyleNone;
+            }
+            break;
+        case 4:
+            switch (path.row) {
+                case 0: {
+                    SGFillCell(cell, @"Head gestures", SGHeadGesturesStatus(), nil, nil);
+                    UISwitch *toggle = [UISwitch new];
+                    toggle.onTintColor = SGGreen();
+                    toggle.on = SGFlag(SGKeyHeadGestures, NO);
+                    [toggle addTarget:self action:@selector(headToggled:) forControlEvents:UIControlEventValueChanged];
+                    cell.accessoryView = toggle;
+                    break;
+                }
+                case 1:
+                case 2: {
+                    BOOL nod = path.row == 1;
+                    SGFillCell(cell, nod ? @"Double nod" : @"Shake your head",
+                               SGHeadActionNames()[(NSUInteger)SGHeadGestureAction(nod ? SGHeadGestureKindNod : SGHeadGestureKindShake)],
+                               nil, nod ? @"arrow.down" : @"arrow.left.and.right");
+                    cell.accessoryType = UITableViewCellAccessoryDisclosureIndicator;
+                    cell.selectionStyle = UITableViewCellSelectionStyleDefault;
+                    break;
+                }
+                case 3:
+                    SGFillCell(cell, @"Sensitivity", SGHeadSensitivityNames()[(NSUInteger)MAX(0, MIN(2, SGInt(SGKeyHeadSensitivity, 1)))], nil, nil);
+                    cell.accessoryType = UITableViewCellAccessoryDisclosureIndicator;
+                    cell.selectionStyle = UITableViewCellSelectionStyleDefault;
+                    break;
+                case 4: {
+                    SGFillCell(cell, @"Chime on activation", nil, nil, nil);
+                    UISwitch *toggle = [UISwitch new];
+                    toggle.onTintColor = SGGreen();
+                    toggle.on = SGEnabled(SGKeyHeadChime);
+                    [toggle addTarget:self action:@selector(chimeToggled:) forControlEvents:UIControlEventValueChanged];
+                    cell.accessoryView = toggle;
+                    break;
+                }
+                case 5:
+                    SGFillCell(cell, @"Try a nod and a shake", nil, nil, @"airpods");
+                    cell.selectionStyle = UITableViewCellSelectionStyleDefault;
+                    break;
+                case 6:
+                    SGFillCell(cell, @"Teach your gestures", nil, nil, @"graduationcap");
+                    cell.selectionStyle = UITableViewCellSelectionStyleDefault;
+                    break;
+                default:
+                    SGFillCell(cell, @"Forget learned gestures", nil, SGRed(), @"trash");
+                    cell.selectionStyle = UITableViewCellSelectionStyleDefault;
+                    break;
+            }
+            break;
         default:
             SGFillCell(cell, @"Start over", nil, nil, @"arrow.uturn.backward");
             cell.selectionStyle = UITableViewCellSelectionStyleDefault;
@@ -223,13 +367,38 @@ static NSString *cellLabel(SGGestureAction action) {
     [table deselectRowAtIndexPath:path animated:YES];
     if (path.section == 1) SGSetInt(SGKeyGestureSplit, path.row);
     else if (path.section == 2) SGSetInt(SGKeyGestureStep, path.row);
-    else if (path.section == 3) SGResetGestureZones();
+    else if (path.section == 4 && path.row == 1) { [self pickHeadActionFor:SGHeadGestureKindNod]; return; }
+    else if (path.section == 4 && path.row == 2) { [self pickHeadActionFor:SGHeadGestureKindShake]; return; }
+    else if (path.section == 4 && path.row == 3) { [self pickSensitivity]; return; }
+    else if (path.section == 4 && path.row == 5) { [self open:[SGHeadTrySheet new]]; return; }
+    else if (path.section == 4 && path.row == 6) { [self open:[SGHeadTrainSheet new]]; return; }
+    else if (path.section == 4 && path.row == 7) { [self forgetLearned]; return; }
+    else if (path.section == 5) SGResetGestureZones();
     else return;
     [self refresh];
 }
 
 - (void)toggled:(UISwitch *)toggle {
     SGSetEnabled(SGKeyGestures, toggle.on);
+}
+
+- (void)holdToggled:(UISwitch *)toggle {
+    SGSetEnabled(SGKeyGestureHold, toggle.on);
+}
+
+- (void)holdSpeedChanged:(UISlider *)slider {
+    SGSetInt(SGKeyGestureHoldSpeed, lround(slider.value));
+    [self refresh];
+}
+
+- (void)headToggled:(UISwitch *)toggle {
+    SGSetEnabled(SGKeyHeadGestures, toggle.on);
+    SGHeadGesturesSettingsChanged();
+    [self refresh];
+}
+
+- (void)chimeToggled:(UISwitch *)toggle {
+    SGSetEnabled(SGKeyHeadChime, toggle.on);
 }
 
 @end

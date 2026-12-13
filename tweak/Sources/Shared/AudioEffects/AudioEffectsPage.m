@@ -7,11 +7,15 @@
 #import "Settings/SGPage.h"
 #import "Settings/SGPageStyle.h"
 #import "AudioEffectsPage.h"
+#import "AudioEffectsApply.h"
 #import "SGDSPCurveView.h"
+#import "SGDSPPresetStore.h"
+#import "SGDSPPresets.h"
 
 typedef NS_ENUM(NSInteger, SGDSPRowKind) {
     SGDSPRowSlider,   // a number, stored as the slider moves
     SGDSPRowChoice,   // one of a list of names, stored as its index
+    SGDSPRowSegment,  // the same, as a segmented control when the names are short
     SGDSPRowPage,     // a page of its own, its value beside the chevron
     SGDSPRowCurve,    // the equalizer's or the compressor's gains
 };
@@ -65,6 +69,12 @@ static SGDSPRow *choice(NSString *title, NSString *key, NSArray<NSString *> *nam
     return r;
 }
 
+static SGDSPRow *segment(NSString *title, NSString *key, NSArray<NSString *> *names) {
+    SGDSPRow *r = row(SGDSPRowSegment, title, key);
+    r.names = names;
+    return r;
+}
+
 static SGDSPRow *pageRow(NSString *title, NSString *(^value)(void), UIViewController *(^page)(void)) {
     SGDSPRow *r = row(SGDSPRowPage, title, nil);
     r.value = value;
@@ -109,11 +119,15 @@ static NSArray<SGDSPEffect *> *effects(void) {
     // Stored as 0 to 100 around 50, shown as the side's level, 100% leaving it as it is.
     SGDSPRow *width = slider(@"Width", SGKeyDSPStereoWideLevel, @"%");
     width.scale = 2;
+    // -1 to 1, shown as the percent each side is left with.
+    SGDSPRow *balance = slider(@"Balance", SGKeyDSPBalance, @" %");
+    balance.scale = 100;
     return @[
         effect(nil, @"Output control", @"Gain and limiter, always on", @"speaker.wave.2", @[
             slider(@"Post gain", SGKeyDSPPostGain, @" dB"),
             slider(@"Limiter threshold", SGKeyDSPLimiterThreshold, @" dB"),
             slider(@"Limiter release", SGKeyDSPLimiterRelease, @" ms"),
+            balance,
         ]),
         effect(SGKeyDSPCompander, @"Multiband compander", @"Evens out or livens up the dynamics", @"rectangle.compress.vertical", @[
             row(SGDSPRowCurve, nil, SGKeyDSPCompanderGains),
@@ -130,7 +144,7 @@ static NSArray<SGDSPEffect *> *effects(void) {
         ]),
         effect(SGKeyDSPConvolver, @"Convolver", @"Recorded rooms and speakers", @"waveform.path", @[
             fileRow(@"Impulse response", SGDSPFileImpulseResponse),
-            choice(@"Optimization", SGKeyDSPConvolverMode, SGDSPConvolverModeNames()),
+            segment(@"Optimization", SGKeyDSPConvolverMode, SGDSPConvolverModeNames()),
         ]),
         effect(SGKeyDSPDDC, @"ViPER DDC", @"Headphone correction files", @"headphones", @[
             fileRow(@"DDC file", SGDSPFileDDC),
@@ -302,6 +316,64 @@ static UIFont *tabular(UIFont *font) {
 
 @end
 
+#pragma mark - the segment row
+
+// The names of a short choice in a segmented control, the one set selected. Spotify's own control, on the
+// card's background, so it reads as part of the row.
+@interface SGDSPSegmentCell : UITableViewCell
+@property (nonatomic, readonly) UISegmentedControl *segment;
+- (void)showRow:(SGDSPRow *)row locked:(BOOL)locked;
+@end
+
+@implementation SGDSPSegmentCell {
+    SGDSPRow *_row;
+    UILabel *_title;
+    UISegmentedControl *_segment;
+}
+
+- (instancetype)initWithStyle:(UITableViewCellStyle)style reuseIdentifier:(NSString *)identifier {
+    if (!(self = [super initWithStyle:style reuseIdentifier:identifier])) return nil;
+    self.selectionStyle = UITableViewCellSelectionStyleNone;
+    _title = [UILabel new];
+    _title.textColor = UIColor.whiteColor;
+    _segment = [[UISegmentedControl alloc] initWithItems:@[]];
+    _segment.selectedSegmentTintColor = SGGreen();
+    [_segment addTarget:self action:@selector(picked) forControlEvents:UIControlEventValueChanged];
+    [self.contentView addSubview:_title];
+    [self.contentView addSubview:_segment];
+    return self;
+}
+
+- (UISegmentedControl *)segment {
+    return _segment;
+}
+
+- (void)showRow:(SGDSPRow *)row locked:(BOOL)locked {
+    _row = row;
+    _title.font = SGTitleFont();
+    _title.text = row.title;
+    [_segment removeAllSegments];
+    for (NSUInteger i = 0; i < row.names.count; i++) [_segment insertSegmentWithTitle:row.names[i] atIndex:i animated:NO];
+    _segment.selectedSegmentIndex = (NSInteger)lround(SGDSPNumber(row.key));
+    _segment.enabled = !locked;
+    _segment.accessibilityLabel = row.title;
+}
+
+- (void)picked {
+    SGDSPSetNumber(_row.key, _segment.selectedSegmentIndex);
+}
+
+- (void)layoutSubviews {
+    [super layoutSubviews];
+    CGFloat width = self.contentView.bounds.size.width, side = 16;
+    _title.font = SGTitleFont();
+    [_title sizeToFit];
+    _title.frame = CGRectMake(side, 12, _title.bounds.size.width, 18);
+    _segment.frame = CGRectMake(side, 36, width - 2 * side, 30);
+}
+
+@end
+
 #pragma mark - the curve row
 
 @interface SGDSPCurveCell : UITableViewCell
@@ -403,6 +475,16 @@ static UIView *valueAndChevron(NSString *text) {
 @interface SGDSPPage : SGPage
 @end
 
+// The rows of the presets section, under the master switch.
+typedef NS_ENUM(NSInteger, SGDSPPresetRow) {
+    SGDSPPresetRowSave,       // the effects as they are, under a name
+    SGDSPPresetRowMine,       // the presets saved here
+    SGDSPPresetRowBrowse,     // the whole library
+    SGDSPPresetRowHeadphone,  // AutoEq's corrections
+    SGDSPPresetRowOutput,     // the preset the current output plays
+    SGDSPPresetRowCount,
+};
+
 @implementation SGDSPPage {
     NSArray<SGDSPEffect *> *_effects;
     NSMutableSet<NSString *> *_open;                          // the effects showing their rows
@@ -501,9 +583,21 @@ static UIView *valueAndChevron(NSString *text) {
 
 #pragma mark - rows
 
-// Section 0 is the effects' switch, then a card per effect, then the reset.
+// Section 0 is the effects' switch, section 1 the presets, then a card per effect, then the reset.
+- (NSInteger)masterSection {
+    return 0;
+}
+
+- (NSInteger)presetsSection {
+    return 1;
+}
+
+- (NSInteger)resetSection {
+    return (NSInteger)_effects.count + 2;
+}
+
 - (SGDSPEffect *)effectIn:(NSInteger)section {
-    return section >= 1 && section <= (NSInteger)_effects.count ? _effects[(NSUInteger)section - 1] : nil;
+    return section >= 2 && section <= (NSInteger)_effects.count + 1 ? _effects[(NSUInteger)section - 2] : nil;
 }
 
 - (BOOL)isOpen:(SGDSPEffect *)e {
@@ -516,10 +610,11 @@ static UIView *valueAndChevron(NSString *text) {
 }
 
 - (NSInteger)numberOfSectionsInTableView:(UITableView *)table {
-    return (NSInteger)_effects.count + 2;
+    return (NSInteger)_effects.count + 3;
 }
 
 - (NSInteger)tableView:(UITableView *)table numberOfRowsInSection:(NSInteger)section {
+    if (section == [self presetsSection]) return SGDSPPresetRowCount;
     SGDSPEffect *e = [self effectIn:section];
     return e ? [self rowCountOf:e] : 1;
 }
@@ -552,6 +647,7 @@ static UIView *valueAndChevron(NSString *text) {
     SGDSPRow *row = [self rowAt:path];
     if (!row) return UITableViewAutomaticDimension;
     if (row.kind == SGDSPRowSlider) return 74;
+    if (row.kind == SGDSPRowSegment) return 74;
     if (row.kind == SGDSPRowCurve) return [SGDSPCurveView heightForKey:row.key];
     return UITableViewAutomaticDimension;
 }
@@ -576,12 +672,13 @@ static UIView *valueAndChevron(NSString *text) {
 }
 
 - (UITableViewCell *)tableView:(UITableView *)table cellForRowAtIndexPath:(NSIndexPath *)path {
-    if (path.section == 0) {
+    if (path.section == [self masterSection]) {
         UITableViewCell *cell = SGDequeueCell(table, @"master");
         [self fillHead:cell title:@"Effects" subtitle:SGDSPStatus() symbol:@"waveform"];
         cell.accessoryView = [self switchOn:SGDSPSwitch(SGKeyDSP) action:@selector(masterToggled:) tag:0];
         return cell;
     }
+    if (path.section == [self presetsSection]) return [self presetCell:table at:path.row];
     SGDSPEffect *e = [self effectIn:path.section];
     if (!e) {
         UITableViewCell *cell = SGDequeueCell(table, @"reset");
@@ -614,10 +711,18 @@ static UIView *valueAndChevron(NSString *text) {
                 cell = [[SGDSPCurveCell alloc] initWithStyle:UITableViewCellStyleDefault reuseIdentifier:row.key];
                 cell.selectionStyle = UITableViewCellSelectionStyleNone;
                 cell.curve = [[SGDSPCurveView alloc] initWithKey:row.key];
+                __weak typeof(self) weakSelf = self;
+                cell.curve.changed = ^{ [weakSelf equalizerChanged]; };
                 [cell.contentView addSubview:cell.curve];
             }
             cell.backgroundColor = SGCardBackground();
             [cell.curve reload];
+            return cell;
+        }
+        case SGDSPRowSegment: {
+            SGDSPSegmentCell *cell = [table dequeueReusableCellWithIdentifier:@"segment"] ?: [[SGDSPSegmentCell alloc] initWithStyle:UITableViewCellStyleDefault reuseIdentifier:@"segment"];
+            cell.backgroundColor = SGCardBackground();
+            [cell showRow:row locked:!SGDSPSwitch(SGDSPEffectOf(row.key))];
             return cell;
         }
         case SGDSPRowChoice: {
@@ -658,10 +763,104 @@ static UIView *valueAndChevron(NSString *text) {
     return cell;
 }
 
+// The presets section: what is set now, the library, the headphones and the output's preset.
+- (NSString *)presetValue {
+    return SGDSPPresetSummaryText();
+}
+
+- (UITableViewCell *)presetCell:(UITableView *)table at:(NSInteger)row {
+    switch ((SGDSPPresetRow)row) {
+        case SGDSPPresetRowSave:
+            return [self valueCell:table title:@"Save as preset" value:[self presetValue]];
+        case SGDSPPresetRowMine:
+            return [self valueCell:table title:@"My presets" value:[NSString stringWithFormat:@"%lu", (unsigned long)SGDSPMyPresets().count]];
+        case SGDSPPresetRowBrowse: {
+            NSInteger count = 0;
+            for (SGDSPStorePart *part in SGDSPPresetParts(nil)) count += (NSInteger)part.presets.count;
+            return [self valueCell:table title:@"Browse presets" value:[NSString stringWithFormat:@"%ld", (long)count]];
+        }
+        case SGDSPPresetRowHeadphone:
+            return [self valueCell:table title:@"Headphone correction" value:SGDSPHeadphoneChosen()];
+        case SGDSPPresetRowOutput: {
+            NSDictionary *preset = SGDSPPresetWithID(SGDSPPresetIDForOutput(SGDSPCurrentOutputName()));
+            return [self valueCell:table title:@"Preset per output" value:preset ? SGDSPPresetName(preset) : SGDSPCurrentOutputName()];
+        }
+        case SGDSPPresetRowCount:
+            break;
+    }
+    return SGDequeueCell(table, @"preset");
+}
+
+// As a band moves, the preset the page reads out may match another one.
+- (void)equalizerChanged {
+    [self.tableView reloadRowsAtIndexPaths:@[[NSIndexPath indexPathForRow:SGDSPPresetRowSave inSection:[self presetsSection]]]
+                          withRowAnimation:UITableViewRowAnimationNone];
+}
+
+- (void)saveAsPreset {
+    BOOL any = NO;
+    for (SGDSPEffect *e in _effects) any = any || (e.key && SGDSPSwitch(e.key));
+    if (!any) {
+        UIAlertController *alert = [UIAlertController alertControllerWithTitle:@"No effect is on"
+            message:@"A preset keeps the effects that are on. Turn one on first." preferredStyle:UIAlertControllerStyleAlert];
+        [alert addAction:[UIAlertAction actionWithTitle:@"OK" style:UIAlertActionStyleCancel handler:nil]];
+        [self presentViewController:alert animated:YES completion:nil];
+        return;
+    }
+    UIAlertController *alert = [UIAlertController alertControllerWithTitle:@"Save as preset"
+        message:@"The effects that are on, with their values." preferredStyle:UIAlertControllerStyleAlert];
+    [alert addTextFieldWithConfigurationHandler:^(UITextField *field) { field.placeholder = @"Preset name"; }];
+    [alert addAction:[UIAlertAction actionWithTitle:@"Save" style:UIAlertActionStyleDefault handler:^(UIAlertAction *action) {
+        NSString *name = alert.textFields.firstObject.text;
+        if (!name.length) return;
+        SGDSPSavePreset(SGDSPCurrentPreset(name));
+        [self.tableView reloadSections:[NSIndexSet indexSetWithIndex:[self presetsSection]] withRowAnimation:UITableViewRowAnimationNone];
+    }]];
+    [alert addAction:[UIAlertAction actionWithTitle:@"Cancel" style:UIAlertActionStyleCancel handler:nil]];
+    [self presentViewController:alert animated:YES completion:nil];
+}
+
+// The preset this output plays while it is connected; None leaves it playing the effects as they are.
+- (void)pickOutputPreset:(NSIndexPath *)path {
+    NSString *output = SGDSPCurrentOutputName();
+    UIAlertController *sheet = [UIAlertController alertControllerWithTitle:output message:@"Plays this preset while the output is connected."
+                                                           preferredStyle:UIAlertControllerStyleActionSheet];
+    [sheet addAction:[UIAlertAction actionWithTitle:@"None" style:UIAlertActionStyleDefault handler:^(UIAlertAction *action) {
+        SGDSPAssignPreset(nil, output);
+        SGDSPFollowOutput();
+        [self.tableView reloadRowsAtIndexPaths:@[path] withRowAnimation:UITableViewRowAnimationNone];
+    }]];
+    for (SGDSPStorePart *part in SGDSPPresetParts(nil)) {
+        for (NSDictionary *preset in part.presets) {
+            NSString *title = [NSString stringWithFormat:@"%@ - %@", SGDSPPresetName(preset), part.title];
+            [sheet addAction:[UIAlertAction actionWithTitle:title style:UIAlertActionStyleDefault handler:^(UIAlertAction *action) {
+                SGDSPAssignPreset(SGDSPPresetID(preset), output);
+                SGDSPFollowOutput();
+                [self.tableView reloadRowsAtIndexPaths:@[path] withRowAnimation:UITableViewRowAnimationNone];
+            }]];
+        }
+    }
+    [sheet addAction:[UIAlertAction actionWithTitle:@"Cancel" style:UIAlertActionStyleCancel handler:nil]];
+    sheet.popoverPresentationController.sourceView = self.view;
+    sheet.popoverPresentationController.sourceRect = [self.tableView rectForRowAtIndexPath:path];
+    [self presentViewController:sheet animated:YES completion:nil];
+}
+
 - (void)tableView:(UITableView *)table didSelectRowAtIndexPath:(NSIndexPath *)path {
     [table deselectRowAtIndexPath:path animated:YES];
-    if (path.section == (NSInteger)_effects.count + 1) {
+    if (path.section == [self resetSection]) {
         [self confirmReset];
+        return;
+    }
+    if (path.section == [self presetsSection]) {
+        switch ((SGDSPPresetRow)path.row) {
+            case SGDSPPresetRowSave: [self saveAsPreset]; break;
+            case SGDSPPresetRowMine: [self.navigationController pushViewController:[[SGDSPPresetStore alloc] initWithTab:SGDSPPresetKindMine] animated:YES]; break;
+            case SGDSPPresetRowBrowse: [self.navigationController pushViewController:[[SGDSPPresetStore alloc] initWithTab:SGDSPPresetKindCurated] animated:YES]; break;
+            case SGDSPPresetRowHeadphone: [self.navigationController pushViewController:[SGDSPHeadphoneList new] animated:YES]; break;
+            case SGDSPPresetRowOutput: [self pickOutputPreset:path]; break;
+            case SGDSPPresetRowCount: break;
+        }
         return;
     }
     SGDSPRow *row = [self rowAt:path];
@@ -671,7 +870,7 @@ static UIView *valueAndChevron(NSString *text) {
 }
 
 - (BOOL)tableView:(UITableView *)table shouldHighlightRowAtIndexPath:(NSIndexPath *)path {
-    if (path.section == (NSInteger)_effects.count + 1) return YES;
+    if (path.section == [self resetSection] || path.section == [self presetsSection]) return YES;
     SGDSPRow *row = [self rowAt:path];
     return row && (row.kind == SGDSPRowChoice || row.kind == SGDSPRowPage);
 }
@@ -718,7 +917,7 @@ static UIView *valueAndChevron(NSString *text) {
         if (![reportingEffects() containsObject:e.key] || ![self isOpen:e]) return;
         NSString *shown = self->_errors[e.key], *now = SGDSPError(e.key);
         if (shown == now || [shown isEqualToString:now]) return;
-        NSIndexPath *path = [NSIndexPath indexPathForRow:1 + (NSInteger)e.rows.count inSection:(NSInteger)i + 1];
+        NSIndexPath *path = [NSIndexPath indexPathForRow:1 + (NSInteger)e.rows.count inSection:(NSInteger)i + 2];
         [table performBatchUpdates:^{
             self->_errors[e.key] = now;
             if (shown && now) [table reloadRowsAtIndexPaths:@[path] withRowAnimation:UITableViewRowAnimationFade];

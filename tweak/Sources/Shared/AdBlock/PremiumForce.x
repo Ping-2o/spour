@@ -6,9 +6,10 @@
 //
 // So the product state is answered here at its own getters, the way EeveeSpotifyReincarnated does it
 // (EeveePremiumForce.x.swift): SPTCoreProductState answers a Premium account's values whatever put
-// them there, and SPTAdsProductState says ads are off. The getters are the one place every path goes
-// through -- response, bundled config, disk cache or push all end in this object -- so agreeing with
-// the app here does not depend on knowing which one it was.
+// them there. The getters are the one place every path goes through -- response, bundled config, disk
+// cache or push all end in this object -- so agreeing with the app here does not depend on knowing
+// which one it was. 9.2.8's ads product state exposes no -adsEnabled to ObjC, so the "ads" key the core
+// state answers is what keeps ads off.
 //
 // The switch is the same one Premium.m reads (SGKeyFakePremium); the two files are the halves of it.
 //
@@ -104,15 +105,6 @@ static NSString *forcedString(NSString *key) {
 
 %end
 
-%group PremiumForceAdsState
-
-// Whether the app may show ads at all.
-%hook SPTAdsProductState
-- (BOOL)adsEnabled { return NO; }
-%end
-
-%end
-
 #pragma mark - starting it
 
 // A class with every selector asked of it, so a build that renamed one is left alone rather than
@@ -132,14 +124,10 @@ void SGStartPremiumForce(void) {
     // other's hook with it. That was the shape of an earlier version, and one wrong name would have
     // left Spoof Premium doing nothing at all while the log said the switch was on.
     BOOL core = hasMethods(@"SPTCoreProductState", @[@"stringForKey:", @"objectForKeyedSubscript:"]);
-    BOOL adsState = hasMethods(@"SPTAdsProductState", @[@"adsEnabled"]);
     if (core) {
         %init(PremiumForceCoreState);
         SGLog(@"premium: answering the product state as a Premium account's");
     } else {
         SGLog(@"premium: SPTCoreProductState has no readable keys here; Spoof Premium is response-only");
-    }
-    if (adsState) {
-        %init(PremiumForceAdsState);
     }
 }

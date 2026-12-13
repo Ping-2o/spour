@@ -16,7 +16,36 @@
 //
 // Every hook installs only while Redesigned UI is on (SGRedesignedUI); the native look's do not then.
 // Threading: main thread only.
+//
+// The playlist page's own switches, all read at launch except headerStyle, hideLine, hideDescription,
+// hideCreatorPicture and curationPills, which the header and the list rows read on every pass (a
+// restart still makes each one certain):
+//
+//     fullCover          the cover runs full bleed across the top (off keeps Spotify's artwork square)
+//     headerStyle        which header the page shows: the Music app's (0) or Spotify's own block (1)
+//     glassControls      the find bar's field and button in glass
+//     accentPlay         Play's glyph and word in the accent colour rather than the field's
+//     hideLine           the creator-and-length line
+//     hideCreatorPicture the picture in the creator line (nothing draws one yet: see PlaylistHeader.x)
+//     hideDescription    the description under the controls
+//     curationPills      Add, Edit, Sort and Mix left over the tracks instead of on the ⋯ sheet
+//     hideRecommended    Recommended songs under the tracks
+//     pullToFind         pulling the page down opens its search field
 #import <UIKit/UIKit.h>
+
+#define SGRKeyPlaylistFullCover          @"spotifyglass.redesign.playlist.fullCover"
+#define SGRKeyPlaylistHeaderStyle        @"spotifyglass.redesign.playlist.headerStyle"
+#define SGRKeyPlaylistGlassControls      @"spotifyglass.redesign.playlist.glassControls"
+#define SGRKeyPlaylistAccentPlay         @"spotifyglass.redesign.playlist.accentPlay"
+#define SGRKeyPlaylistHideLine           @"spotifyglass.redesign.playlist.hideLine"
+#define SGRKeyPlaylistHideCreatorPicture @"spotifyglass.redesign.playlist.hideCreatorPicture"
+#define SGRKeyPlaylistHideDescription    @"spotifyglass.redesign.playlist.hideDescription"
+#define SGRKeyPlaylistCurationPills      @"spotifyglass.redesign.playlist.curationPills"
+#define SGRKeyPlaylistHideRecommended    @"spotifyglass.redesign.playlist.hideRecommended"
+#define SGRKeyPlaylistPullToFind         @"spotifyglass.redesign.playlist.pullToFind"
+
+// PlaylistSettings.m: the page's switches, opened from Mod Settings while the redesign is on.
+UIViewController *SGRPlaylistSettingsPage(void);
 
 // The page's list (trees/clean/playlist/02.txt:23).
 extern NSString *const SGRPlaylistListIdentifier;

@@ -1,9 +1,9 @@
 // The now playing bar and the tab bar keep their glass while the player opens and closes.
 //
 // Spotify does not move the real bars with the player: it hides them and moves stand-ins, made once at
-// the start. -[SPTBarOverlayPresentationTransition setupTransitioningContext:] takes the bar's with
-// -snapshotViewAfterScreenUpdates: when the player opens, but with -[CALayer renderInContext:] into a
-// UIImageView when it closes, and the tab bar's that way too when it closes over a compact tab bar.
+// the start. When the player opens the bar's is taken with -snapshotViewAfterScreenUpdates:, but when it
+// closes it is -[CALayer renderInContext:] into a UIImageView, and the tab bar's that way too when it
+// closes over a compact tab bar.
 // renderInContext: cannot draw glass (UIVisualEffectView, UIKit's tab bar platters), so every close
 // showed the bar's artwork and title and the tab bar's glyphs floating on nothing, and the glass
 // popped back in when the real bars returned. Checked in the simulator: a snapshot view keeps the glass,
@@ -14,15 +14,10 @@
 // and alpha changes. Live glass at half alpha still renders (simulator). The tab bar's selection bubble
 // is not copied.
 //
-// MainUI_TabBarUIImpl.CompactOverlayTransition is a Swift animator with the same stand-ins
-// (npbSnapshotView, tabBarSnapshotView); which of the two 9.1.78 runs is not known, so both are hooked
-// and the log says which fired.
+// MainUI_TabBarUIImpl.CompactOverlayTransition is the Swift animator that moves the stand-ins
+// (npbSnapshotView, tabBarSnapshotView) in 9.2.8; the old ObjC SPTBarOverlayPresentationTransition
+// is gone from the binary, so this hook is the one that fires.
 #import "Core/SGCore.h"
-
-@interface SPTBarOverlayPresentationTransition : NSObject
-- (UIView *)bottomBarView;
-- (UIView *)tabBarView;
-@end
 
 // The panes to copy: glass views and UIKit's tab bar platters, whose glass is not a UIVisualEffectView.
 // The source itself may be hidden: Spotify renders the closed bar and hides it again before handing
@@ -86,17 +81,6 @@ static void backWithGlass(UIView *snapshot, UIView *source, NSString *what) {
     if (logged++ < 4) SGLog(@"player transition: %@ stand-in got %lu glass panes", what, (unsigned long)panes.count);
 }
 
-%hook SPTBarOverlayPresentationTransition
-- (void)setBarSnapshotView:(UIView *)view {
-    backWithGlass(view, [self bottomBarView], @"bar");
-    %orig;
-}
-- (void)setTabBarSnapshotView:(UIView *)view {
-    backWithGlass(view, [self tabBarView], @"tab bar");
-    %orig;
-}
-%end
-
 static id ivarNamed(id object, const char *name) {
     Ivar ivar = class_getInstanceVariable(object_getClass(object), name);
     return ivar ? object_getIvar(object, ivar) : nil;
@@ -117,7 +101,6 @@ static id ivarNamed(id object, const char *name) {
     if (!SGRedesignedUI()) return;
     %init;
     SGRequireClasses(@[
-        @"SPTBarOverlayPresentationTransition",
         @"_TtC19MainUI_TabBarUIImpl24CompactOverlayTransition",
     ]);
 }

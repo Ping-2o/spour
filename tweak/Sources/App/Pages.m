@@ -1,6 +1,7 @@
 #import "Core/SGCore.h"
 #import "Settings/SGModPage.h"
 #import "Settings/SGPageStyle.h"
+#import "Settings/SGRestartPill.h"
 #import "Pages.h"
 #import "Shared/ArtistBlock/ArtistBlock.h"
 #import "Shared/Gestures/Gestures.h"
@@ -14,10 +15,15 @@
 #import "Shared/Haptics/Haptics.h"
 #import "Shared/LiveActivity/LiveActivity.h"
 #import "Redesigned/Lyrics/LyricsText.h"
+#import "Redesigned/Lyrics/LyricsAdjustPage.h"
+#import "Redesigned/Visualizer/SGRVisualizerSettings.h"
 #import "Redesigned/Navbar/Navbar.h"
 #import "Redesigned/NowPlayingBar/NowPlayingBar.h"
 #import "Redesigned/Player/Player.h"
 #import "Redesigned/Kit/SGRAccent.h"
+#import "Redesigned/LockScreen/SGLockStylePicker.h"
+#import "Redesigned/SongRecognition/SongRecognitionPage.h"
+#import "Redesigned/WebPlayer/WebPlayerSettings.h"
 
 NSString *const SGRedesignedUIInfo = @"Spour's redesigned look, leaning towards Apple Music's style. It is not compatible with the legacy look's settings.\n\nThe legacy look gives you more freedom, yet still looks like Spotify.";
 
@@ -25,15 +31,12 @@ void SGSetRedesignedUI(BOOL on) {
     SGSetEnabled(SGKeyRedesign, on);
 }
 
-// The whole look changes hands at launch, so the switch asks for the restart straight away rather than
-// leaving Spotify half in the old look.
+// The whole look changes hands at launch, so the switch offers the restart straight away rather than
+// leaving Spotify half in the old look. The restart pill (Settings/SGRestartPill) holds the button
+// off for a moment, so the tap that changed the switch cannot restart Spotify by accident.
 static void offerRestart(BOOL on) {
-    UIAlertController *alert = [UIAlertController alertControllerWithTitle:@"Restart Spotify"
-        message:on ? @"The redesign takes over when Spotify starts again. Spotify closes now; open it again to see it." : @"Spotify's own look comes back when Spotify starts again. Spotify closes now; open it again to see it."
-        preferredStyle:UIAlertControllerStyleAlert];
-    [alert addAction:[UIAlertAction actionWithTitle:@"Later" style:UIAlertActionStyleCancel handler:nil]];
-    [alert addAction:[UIAlertAction actionWithTitle:@"Restart now" style:UIAlertActionStyleDefault handler:^(UIAlertAction *action) { SGRestartSpotify(); }]];
-    [SGTopController() presentViewController:alert animated:YES completion:nil];
+    SGRestartOffer(on ? @"The redesign takes over when Spotify starts again." : @"Spotify's own look comes back when Spotify starts again.",
+                    @"Restart now, or open Spotify again later.");
 }
 
 // Below iOS 26 the row is not a switch: Liquid Glass is the redesign, and the system draws it from
@@ -58,6 +61,14 @@ SGModSection *SGAppearanceSection(void) {
     SGModRow *redesign = SGOptionRow(@"Redesigned UI", nil, SGKeyRedesign);
     redesign.glows = YES;
     redesign.info = SGRedesignedUIInfo;
+    // The ⓘ shows the two looks as swatches: picking one sets the look and offers the restart, the
+    // same as the switch.
+    redesign.infoChoices = @[@"Spotify's look", @"Spour's redesign"];
+    redesign.infoChoicePicked = ^NSInteger { return SGRedesignedUIStored() ? 1 : 0; };
+    redesign.infoChoiceChosen = ^(NSInteger index) {
+        SGSetRedesignedUI(index == 1);
+        offerRestart(index == 1);
+    };
     redesign.changed = ^(BOOL on) {
         SGSetRedesignedUI(on);
         offerRestart(on);
@@ -80,7 +91,7 @@ UIViewController *SGLyricsSettingsPage(void) {
     if (redesigned) {
         SGModRow *landscape = SGSwitchRow(@"Landscape lyrics", @"Show lyrics beside the player controls", SGRKeyLandscapeLyrics);
         landscape.changed = ^(BOOL on) { SGRPlayerLyricsOrientationChanged(); };
-        [sections addObject:SGSection(@"Display", @[landscape, SGLyricsWordTimingRow(), SGRLyricsTextSizesRow(), SGLyricsTranslationLanguageRow(), SGLyricsMeaningsRow()])];
+        [sections addObject:SGSection(@"Display", @[landscape, SGLyricsWordTimingRow(), SGRLyricsTextSizesRow(), SGRLyricsAdjustRow(), SGRVisualizerRow(), SGLyricsTranslationLanguageRow(), SGLyricsMeaningsRow()])];
     }
     [sections addObject:SGSection(nil, more)];
     return [[SGModPage alloc] initWithTitle:@"Lyrics" intro:SGRestartNote sections:sections footer:nil];
@@ -103,8 +114,13 @@ UIViewController *SGPlayerSettingsPage(void) {
         [pages addObject:SGWithSymbol(SGPageRow(@"Queue & devices", ^UIViewController *{ return SGQueueSettingsPage(); }), @"text.line.first.and.arrowtriangle.forward")];
     } else {
         [pages addObject:SGWithSymbol(SGPageRow(@"Now playing", ^UIViewController *{ return SGRNowPlayingBarSettingsPage(); }), @"rectangle.bottomthird.inset.filled")];
+        [pages addObject:SGWithSymbol(SGPageRow(@"Song Recognition", ^UIViewController *{ return SGSongRecognitionSettingsPage(); }), @"waveform.badge.magnifyingglass")];
+        [pages addObject:SGWebPlayerSettingsRow()];
     }
-    [pages addObject:SGWithSymbol(SGPageRow(@"Lock screen widget", ^UIViewController *{ return SGLockScreenWidgetPage(); }), @"lock")];
+    // The native look keeps the lock screen widget's flags; the redesign has a style of its own for
+    // the same screen, with the artwork and lyrics switches on it.
+    [pages addObject:SGWithSymbol(SGPageRow(native ? @"Lock screen widget" : @"Lock screen",
+        ^UIViewController *{ return native ? SGLockScreenWidgetPage() : SGLockStyleSettingsPage(); }), @"lock")];
     [sections addObject:SGSection(nil, pages)];
     if (native) [sections addObjectsFromArray:SGNativePlayerScreenSections()];
     // Vibrations hook Spotify's own controls and its audio, so they answer under either look.

@@ -38,8 +38,49 @@ static const CGFloat kMinCover = 80, kMinHero = 120;
 // The collapsed ImageHeaderView, Spotify's navigation bar; the text fades out over the last kFade before it.
 static const CGFloat kBar = 100, kFade = 150;
 
-static char kInfoKey, kHeroKey, kHeroHeightKey, kContainerHeightKey, kRowWatchedKey;
+static char kInfoKey, kHeroKey, kHeroHeightKey, kContainerHeightKey, kRowWatchedKey, kHeaderRefKey;
 static char kTitleKey, kMetaKey, kShuffleKey, kPlayKey, kFollowKey, kArtworkKey, kBarKey, kMoreKey, kMoreButtonKey;
+
+static void drift(UIImageView *picture);
+
+// The header held weakly, for the blocks the header's own views run later: a strong capture would keep
+// the header, and the page under it, alive with them.
+@interface SGRArtistHeaderRef : NSObject
+@property (nonatomic, weak) UIView *header;
+@end
+
+@implementation SGRArtistHeaderRef
+@end
+
+// One tap for the page's peeks, so a view added for one does not keep a gesture of its own: the touch
+// is taken unless it is on a control, which keeps its own tap, and `peek` runs on the tap that ends.
+@interface SGRArtistPeekTap : NSObject <UIGestureRecognizerDelegate>
+@property (nonatomic, copy) void (^peek)(void);
++ (instancetype)shared;
+- (void)tapped:(UITapGestureRecognizer *)tap;
+@end
+
+@implementation SGRArtistPeekTap
+
++ (instancetype)shared {
+    static SGRArtistPeekTap *shared;
+    static dispatch_once_t once;
+    dispatch_once(&once, ^{ shared = [SGRArtistPeekTap new]; });
+    return shared;
+}
+
+- (BOOL)gestureRecognizer:(UIGestureRecognizer *)gestureRecognizer shouldReceiveTouch:(UITouch *)touch {
+    for (UIView *view = touch.view; view; view = view.superview) {
+        if ([view isKindOfClass:UIControl.class]) return NO;
+    }
+    return YES;
+}
+
+- (void)tapped:(UITapGestureRecognizer *)tap {
+    if (tap.state == UIGestureRecognizerStateEnded && self.peek) self.peek();
+}
+
+@end
 
 #pragma mark - Spotify's views
 
@@ -99,9 +140,20 @@ static UIView *containerOf(UIView *header) {
 
 - (instancetype)initWithFrame:(CGRect)frame {
     if (!(self = [super initWithFrame:frame])) return nil;
-    self.userInteractionEnabled = NO;
+    // The photo takes a tap: it peeks the About sheet (ArtistAbout.x), through the one shared tap.
+    self.userInteractionEnabled = YES;
     self.accessibilityElementsHidden = YES;
     self.clipsToBounds = YES;
+
+    SGRArtistPeekTap *peek = [SGRArtistPeekTap shared];
+    __weak SGRArtistHero *weakSelf = self;
+    peek.peek = ^{
+        UIView *page = SGRArtistPageOf(weakSelf);
+        if (page) SGRArtistShowAbout(page);
+    };
+    UITapGestureRecognizer *tap = [[UITapGestureRecognizer alloc] initWithTarget:peek action:@selector(tapped:)];
+    tap.delegate = peek;
+    [self addGestureRecognizer:tap];
 
     _picture = [[UIImageView alloc] initWithFrame:self.bounds];
     _picture.contentMode = UIViewContentModeScaleAspectFill;
@@ -172,6 +224,7 @@ static UIView *containerOf(UIView *header) {
     UIImage *image = source.image;
     if (!image || _picture.image == image) return;
     _picture.image = image;
+    drift(_picture);
     // The page's field takes its colour from the same picture.
     SGRArtistSetArtwork(self, image);
     SGRRevealMark(SGRArtistPageOf(self), SGRRevealPicture);
@@ -197,6 +250,22 @@ static UIImageView *photoIn(UIView *artwork) {
         else if (!empty) empty = image;
     });
     return found ?: empty;
+}
+
+// The motion of the photo: a slow drift in and out, the way the Music app's artist photo moves. Still
+// under Reduce Motion, in Low Power Mode, and with the Artists page's switch off.
+static void drift(UIImageView *picture) {
+    if (!SGFlag(SGRKeyArtistMotion, YES) || SGRReduceMotion()) return;
+    if (NSProcessInfo.processInfo.isLowPowerModeEnabled) return;
+    if ([picture.layer animationForKey:@"sgr.drift"]) return;
+    CABasicAnimation *scale = [CABasicAnimation animationWithKeyPath:@"transform.scale"];
+    scale.fromValue = @1;
+    scale.toValue = @1.06;
+    scale.duration = 16;
+    scale.autoreverses = YES;
+    scale.repeatCount = HUGE_VALF;
+    scale.timingFunction = [CAMediaTimingFunction functionWithName:kCAMediaTimingFunctionEaseInEaseOut];
+    [picture.layer addAnimation:scale forKey:@"sgr.drift"];
 }
 
 // The picture from the top of the container down to `bottom`, which comes from the container at rest and only
@@ -256,15 +325,21 @@ static void applyHeader(UIView *header) {
         if (sub != bar) blank(sub);
     }
 
+    SGRArtistHeaderRef *ref = objc_getAssociatedObject(container, &kHeaderRefKey);
+    if (!ref) {
+        ref = [SGRArtistHeaderRef new];
+        objc_setAssociatedObject(container, &kHeaderRefKey, ref, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+    }
+    ref.header = header;
+
     SGRHeaderInfo *info = objc_getAssociatedObject(container, &kInfoKey);
     if (!info) {
         info = [[SGRHeaderInfo alloc] initWithFrame:CGRectZero];
         // Follow's only state is its title in the app's language, so the glyph takes it from the collection.
         __weak UIView *weakPage = page;
         __weak SGRHeaderInfo *weakInfo = info;
-        __weak UIView *weakHeader = header;
         info.trailingState = ^BOOL(BOOL *on) {
-            UIView *more = SGRFindByIdentifier(weakHeader, @"Components.UI.ContextMenuButton*", &kMoreKey);
+            UIView *more = SGRFindByIdentifier(ref.header, @"Components.UI.ContextMenuButton*", &kMoreKey);
             return SGRArtistFollowing(weakPage, more.accessibilityIdentifier, on, ^{ [weakInfo trailingStateChanged]; });
         };
         info.trailingOffSymbol = @"person.badge.plus";
@@ -276,15 +351,19 @@ static void applyHeader(UIView *header) {
 
     UIView *title = SGRFindByIdentifier(header, @"Encore.AdaptiveTitle", &kTitleKey);
     UIView *listeners = SGRFindByIdentifier(header, @"Components.Header.UI.Metadata", &kMetaKey);
-    NSString *name = firstText(title) ?: firstText(bar), *listening = firstText(listeners);
+    NSString *name = firstText(title) ?: firstText(bar), *listeningText = firstText(listeners);
+    // The listeners can live in About instead (ArtistAbout.x), and then the header shows none.
+    NSString *listening = SGFlag(SGRKeyArtistListenersInAbout, NO) ? nil : listeningText;
     [info showTitle:name creator:nil length:listening about:nil];
 
     UIView *shuffle = SGRFindByIdentifier(header, @"Components.UI.ShuffleButton", &kShuffleKey);
     UIView *play = SGRFindByIdentifier(header, @"header-play-button", &kPlayKey);
     UIView *follow = SGRFindByIdentifier(header, @"Curation.FollowButtonElementKit.FollowButton", &kFollowKey);
-    [info showShuffle:shuffle play:play trailing:follow trailingFallback:nil playColor:SGRArtistFieldColor(container)];
+    // The Play is white on the field, or the accent on a switch of its own.
+    UIColor *playColor = SGFlag(SGRKeyArtistAccentPlay, NO) ? SGRAccent() : SGRArtistFieldColor(container);
+    [info showShuffle:shuffle play:play trailing:follow trailingFallback:nil playColor:playColor];
     // The listeners are waited for with the name and Play: arriving late they pushed the name up by a line.
-    if (name && play && listening) SGRRevealMark(page, SGRRevealHeader);
+    if (name && play && listeningText) SGRRevealMark(page, SGRRevealHeader);
 
     // More, in the top trailing corner of the page itself rather than of the container, which scrolls away
     // with the photo: pinned there it is the same button in the same place on the album and the playlist,
@@ -311,9 +390,9 @@ static void applyHeader(UIView *header) {
     while (row && row.superview != header) row = row.superview;
     if (row && [row class] == UIStackView.class && !objc_getAssociatedObject(row, &kRowWatchedKey)) {
         objc_setAssociatedObject(row, &kRowWatchedKey, @YES, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
-        __weak UIView *weakHeader = header;
         SGRObserveLayout(row, ^(UIView *view) {
-            if (weakHeader) applyHeader(weakHeader);
+            UIView *headerNow = ref.header;
+            if (headerNow) applyHeader(headerNow);
         });
     }
 

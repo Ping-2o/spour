@@ -19,6 +19,10 @@
     extension/LiveActivity/     the Live Activity widget, a WidgetKit extension of its own
     extension/AppGroups/        a dylib loaded by Spotify and its home screen widget that moves Spotify's App Groups
                                 into a group the re-signed IPA has; without it the widget stays a placeholder
+    extension/Links/            the Safari web extension that hands Spotify links from Safari to the app
+    extension/AutoMix/          the AutoMix satellite: Chroma's hand-written view of Apple's private SonicKit module
+                                (Interface27.swift), the check of its layouts against the running framework, and the
+                                plan bridge
     scripts/                    pipeline.sh (build + inject), build-extension.sh (the widget extension, without an
                                 Xcode project), merge-appintents.py (the widget's intents into Spotify's), insert-dylib.py (a load command into
                                 Spotify's widget), install.sh (sign + install), record-trees.py, record-session.py,
@@ -95,7 +99,9 @@ Shared:
                   of a duet as the TTML does, answered in a packed shape of its own (every distinct value once, then an
                   opcode stream rebuilding the document) using the user's Developer Platform client key, stored in Keychain;
                   Musixmatch.m, matched by Spotify's track id with an anonymous token, word timed where
-                  it has richsync; NetEase.m, word timing from yrc for what the others only line time; LrcLib.m, open and
+                  it has richsync; NetEase.m, word timing from yrc for what the others only line time; Kugou.m,
+                  word timing from Kugou's KRC, a zlib stream XORed with a fixed key; QQMusic.m, word timing
+                  from QQ Music's QRC, hex of an XML attribute; LrcLib.m, open and
                   keyless and timed by the line, the floor under the rest. color-lyrics is answered with whichever won
                   (LyricsHook.x): Spotify's own 200 gets our lines swapped in; a track Spotify's metadata says has none has
                   its request sent to a donor track that does, so the reply is a real 200 (a 404 answered as a 200 in the
@@ -183,6 +189,46 @@ Shared:
                   LiveActivityIntents run inside Spotify and take a second or two to show on the card. The widget is extension/LiveActivity; ActivityKit pairs the two
                   by the attributes' type in LiveActivityShared.swift, compiled into both. It starts only with Spotify
                   in front; its switch and its view apply at once
+    Ambient/      rain, fire, the sea and the rest mixed into what you hear beside the music or instead of it, under
+                  either look: the state and sleep timer (SGAmbient), the AVAudioEngine graph (SGAmbientEngine), the
+                  catalog with verified downloads (SGAmbientLibrary), and the animated scene; Redesigned/Ambient draws
+                  the mixer
+    AutoMix/      Apple's SonicKit planner bridge: the from/to pair from player state (SGAMXTrack), the transition
+                  watcher that asks for a plan (SGAMXTransitionWatcher), the models and satellite loader, and the
+                  crossfade
+    Games/        the playlist Games' half that does not draw: songs and the deck from a playlist, the clip a game
+                  plays, lyric lines, best scores and one shared image cache; Redesigned/Games draws the panes
+    Hub/          the Hub's data: the community models and the bundled local content, the saved account, and the one
+                  service seam, SGHubServiceHandlerHook, which answers nil, so nothing here opens a socket
+    Language/     the mod's own text in another language: keyed strings looked up by SGLocalized, and the languages
+                  Chroma names; this port carries English alone, the rest at 0%
+    LocalFiles/   the songs in On My iPhone › Spotify: their tags (SGTags), a library of the mod's own (LocalLibrary),
+                  the importer, artwork and the settings keys
+    LockScreen/   lock screen styles: a CSS sheet, an HTML template and its fonts run by a sandboxed JavaScript engine
+                  (SGLSEngine) into a display list SGLSPainter draws
+    LyricsMeanings/ Genius's annotations on the song, matched by their text to the lines the lyrics view shows, at the
+                  level chosen: the artist's, the editors' or all
+    Podcast/      the podcast transcript's shared pieces: the one notification the transcript, the stage content and
+                  the player's transcript button pass between each other
+    Search/       Mod Settings search: the field and the matches, over a page tree indexed as pages are opened rather
+                  than all at once
+    Shortcuts/    a hardware keyboard on iPad plays, skips, changes the volume, opens the lyrics, closes the player and
+                  jumps to Home, Search or Your Library (KeyboardShortcuts), plus the Siri and Shortcuts actions
+                  (AppShortcuts.swift)
+    SongRecognition/ what is playing around the phone, found through Shazam's discovery service and matched to a
+                  Spotify track with its lyrics timed to the recording; the finds and recordings are kept on disk, and
+                  Redesigned/SongRecognition draws it
+    Stats/        the listening history behind Listening stats and Recaps, in SQLite on this iPhone only: a play
+                  written once it counts, enriched with metadata later, imported into, and read back by period
+    Updater/      the update page's backing without Chroma's backend: the release list, a certificate and a bug report
+                  come from SGUpdateServiceHandler, which Spour leaves unset, so every ask answers unavailable and
+                  nothing touches the network
+    Visualizer/   the Visualizer's settings and the shader system's keys: the shader drawn, its parameter values, the
+                  pictures it samples, and the favourites, collections and shuffle that pick between them;
+                  Redesigned/Visualizer draws the picker
+    WebPlayer/    what is playing, with its lyrics and animated artwork, in a browser the user shares a link with,
+                  optionally letting it control playback; the page is served from chroma.pw/live and the native side
+                  keeps the session in step with Spotify
 
 Native:
 
@@ -275,6 +321,22 @@ Redesigned:
                   like, and whatever it adds next -- but the album's own line and its copyright (Album.h lists its
                   files). A podcast's episode page is the same template, so it is given the same field, and what it
                   paints over it is taken off. Laid out on the Mac against harness/album/
+    Ambient/      the ambient mixer as one sheet -- the stage, the scenes, the sounds, the sleep timer and the music
+                  strip -- wherever it opens from: its own page, the player's ⋯ menu, the bar's card or Home's card
+    Artist/       the artist page decluttered with the playlist and album header: the photo's field, the name,
+                  listeners, shuffle, Play and Follow over it, the Music list's sections, the liked-songs chip and
+                  About, and the Artists page (Artist.h lists its files)
+    Games/        the games' boards and panes from SGGameKit: plates, presses, covers, answer rows, the six game
+                  panes and the Games sheet over a playlist
+    Hub/          the Hub's views: the store's shelves and hero, trending and rising, the people, the news, and the
+                  pages behind a shared item (detail, maker, look, search, releases)
+    LockScreen/   the lock screen style picker, its preview and platter, and the clock face
+    SongRecognition/ the Song Recognition page: the orb, the find list and the lyrics view; its switches are
+                  Shared/SongRecognition's
+    Visualizer/   the Visualizer's UI: the shader picker, its parameter controls and stills, the shader store, the
+                  warp and wave shaders, and its settings page
+    WebPlayer/    Mod Settings' Web player page: the phone preview and the link card as its header, and the
+                  switches of Shared/WebPlayer under them
 
 App:
 
@@ -283,6 +345,17 @@ App:
     About/         the silent check against Spour's GitHub Releases and the update alert at the top of Mod Settings;
                    backup, the signing warning and the Mod page with the reset
     Onboarding/    the welcome page over Home on the first launch, with Redesigned UI, offered again from the Mod page
+    Account/       the side drawer's rows, header and profile, saved faces, the letter avatar and the messages
+                   carousel; the account is kept on the iPhone, never read from chroma.pw
+    AutoMix/       AutoMix's settings page: the master switch, the transition it asks for, and what it shows
+    BugReport/     the bug report pages: what a shook-phone report shows, the note and picture pages, the recording
+                   trimmer, the sent reports and the crash question (the data is Shared/Updater)
+    Updater/       the Updater page and What's New in Spour's settings style; the service handler is unset, so the
+                   page says so rather than reaching out
+
+Extension (outside the four layers):
+
+    AutoMix/      the AutoMix satellite (see Layout), a dylib of its own rather than part of the tweak
 
 Every key a feature stores starts with `spotifyglass.`, whatever it holds: Reset all settings on
 the Mod page removes by that prefix and has no list to keep up to date. It leaves `SGKeyStock` behind,
@@ -292,6 +365,35 @@ A hook reads its switch when it runs (`SGEnabled`, `SGHidden`, `SGFlag` from Cor
 change shows after Spotify restarts; the tab editor on the Navbar page is the exception and applies as soon as the bar lays
 out again, as are the Home gradient's colour, strength and height, but not the switch that turns it on, and Vibrations
 and Live Activity. The root page in `App/ModSettings.x` holds the Appearance card and links the page of each part of Spotify, and only the stored look's.
+
+## Porting from Chroma
+
+The mod was extended by porting Chroma 1.3.0-beta.2, a reference mod built on the same Spotify
+9.2.8, into this tree: missing areas were added and existing ones deepened, one feature at a time,
+in spour's own style (Logos `%hook`, a `%ctor` in every hook file, the layer contract above). Chroma
+has no Logos; its hooks are direct method swaps, so only the behaviour was carried over, never its
+hook mechanism.
+
+Names are Chroma's. Classes keep their `SG…`/`SGR…` names and settings keep Chroma's key spellings
+(`spotifyglass.…`), so a phone that ran Chroma keeps its settings; redesign-only keys add
+`.redesign.`. A ported feature that does not draw on Spotify's screens goes in `Shared/` and works
+under either look; the redesign's own UI goes in `Redesigned/` and is gated on `SGRedesignedUI()`.
+The port added no new `Native/` directories: new areas landed in `Shared/`, `Redesigned/`, `App/`
+or `extension/`, and existing native features were deepened in place.
+
+spour has no backend of its own. Chroma's community, account, news, updates and shared looks talk
+to chroma.pw; here that content is bundled locally and every request goes through a seam that
+answers nothing unless a build installs a handler: `SGHubServiceHandlerHook` (Hub, account, news)
+and `SGUpdateServiceHandler` (releases, certificate, bug report). The places where Chroma would
+have sent something to a server are marked `// Server hook:` in the source; a build with a service
+sets a handler there rather than editing the view. No Hub view opens a socket or loads a remote
+image. The web player is the part that names its host: its page is served from chroma.pw/live and
+its stream from chroma.pw/api/app/live/stream.
+
+The port reports (01–58, with the binary dumps, hook lists and key lists) are in the shared
+workspace `/private/var/folders/bf/h1qkc_4s2xqfxh4q2xk4wtg40000gn/T/opencode/re/`, indexed by its
+`README.md`; `docs/device-test-plan.md` turns them into the per-area checks that only an iPhone can
+prove.
 
 ## Make targets
 

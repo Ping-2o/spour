@@ -11,7 +11,8 @@ TWEAK_NAME := spotifyglass
 
 spotifyglass_FILES := $(shell find Sources -name '*.m' -o -name '*.x' -o -name '*.swift' | sort)
 spotifyglass_CFLAGS := -fobjc-arc -ISources -DSG_VERSION=\"$(SG_VERSION)\"
-spotifyglass_FRAMEWORKS := UIKit QuartzCore UniformTypeIdentifiers MediaPlayer CoreImage AudioToolbox AVFoundation CoreHaptics Accelerate Network CoreML
+spotifyglass_FRAMEWORKS := UIKit QuartzCore UniformTypeIdentifiers MediaPlayer CoreImage AudioToolbox AVFoundation AVKit CoreHaptics Accelerate Network CoreML Metal ShazamKit CoreVideo JavaScriptCore CoreText WebKit Security MetricKit AuthenticationServices
+spotifyglass_LIBRARIES := z sqlite3
 
 spotifyglass_LOGOS_DEFAULT_GENERATOR := internal
 

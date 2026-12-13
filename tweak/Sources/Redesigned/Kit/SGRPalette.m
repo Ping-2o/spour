@@ -355,4 +355,55 @@ static UIColor *tintOf(CGImageRef image, UIColor *surface) {
     });
 }
 
+// One palette per image, keyed by the bitmap behind it: the same cover asked for twice is read once.
+// Entries stay until nothing waits on them; the dictionary is only touched on the main thread.
+static NSMutableDictionary<NSString *, SGRKeptPalette *> *keptPalettes(void) {
+    static NSMutableDictionary *kept;
+    static dispatch_once_t once;
+    dispatch_once(&once, ^{ kept = [NSMutableDictionary dictionary]; });
+    return kept;
+}
+
+static NSString *keptKey(UIImage *image) {
+    CGImageRef cg = image.CGImage;
+    return [NSString stringWithFormat:@"%p-%zux%zu", cg, cg ? CGImageGetWidth(cg) : 0, cg ? CGImageGetHeight(cg) : 0];
+}
+
++ (void)keepPaletteForImage:(UIImage *)image atOnce:(BOOL)atOnce ready:(void (^)(SGRKeptPalette *kept))ready {
+    if (!image || !ready) return;
+    NSString *key = keptKey(image);
+    SGRKeptPalette *kept = keptPalettes()[key];
+    if (kept.palette) { ready(kept); return; }
+    if (!kept) {
+        kept = [SGRKeptPalette new];
+        kept.atOnce = atOnce;
+        kept.waiting = [NSMutableArray array];
+        keptPalettes()[key] = kept;
+        SGRPaletteRequest request = {0};
+        request.flow = YES;
+        [self paletteForImage:image request:request completion:^(SGRPalette *palette) {
+            kept.palette = palette;
+            kept.accent = palette.edgeColor;
+            NSArray *waiting = kept.waiting.copy;
+            [kept.waiting removeAllObjects];
+            for (void (^block)(SGRKeptPalette *) in waiting) block(kept);
+            if (!kept.waiting.count) [keptPalettes() removeObjectForKey:key];
+        }];
+    }
+    [kept.waiting addObject:[ready copy]];
+}
+
+@end
+
+#pragma mark - kept palettes
+
+BOOL SGRPalettePlayingEnabled(void) {
+    return SGEnabled(SGRKeyPalettePlaying);
+}
+
+BOOL SGRPaletteListEnabled(void) {
+    return SGEnabled(SGRKeyPaletteList);
+}
+
+@implementation SGRKeptPalette
 @end

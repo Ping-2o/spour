@@ -24,6 +24,14 @@
 #define SGKeyLiveActivity @"spotifyglass.liveActivity"
 // Which view it shows, the index into the page's list.
 #define SGKeyLiveActivityView @"spotifyglass.liveActivity.view"
+// How the card is drawn: the lyric text's size and alignment, the cover and its colours, the progress
+// bar and the translation line. The widget reads them through the state LiveActivity.x sends.
+#define SGKeyLiveActivityTextSize @"spotifyglass.liveActivity.textSize"
+#define SGKeyLiveActivityAlignment @"spotifyglass.liveActivity.alignment"
+#define SGKeyLiveActivityArtwork @"spotifyglass.liveActivity.artwork"
+#define SGKeyLiveActivityColors @"spotifyglass.liveActivity.colors"
+#define SGKeyLiveActivityProgress @"spotifyglass.liveActivity.progress"
+#define SGKeyLiveActivityTranslation @"spotifyglass.liveActivity.translation"
 // What the keys were called while this was the redesign's alone; LiveActivity.x's %ctor moves them over.
 #define SGKeyLiveActivityWas @"spotifyglass.redesign.liveActivity"
 #define SGKeyLiveActivityViewWas @"spotifyglass.redesign.liveActivity.view"

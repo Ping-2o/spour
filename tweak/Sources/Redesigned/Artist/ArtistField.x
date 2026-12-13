@@ -11,7 +11,8 @@
 // and the merch have their own tabs only so that they can be left out, so the strip goes and the Music list
 // stays. The strip sits in an AutoLayoutStackView, which traps when a view in it hides, so it goes invisible
 // and the pages under it move up into its place and stop paging, the way the native look's switch does it
-// (Native/Artist/Artist.x).
+// (Native/Artist/Artist.x). With the Artists page's hideTabs off the strip stays Spotify's and pages as it
+// always did.
 #import "Core/SGCore.h"
 #import "Redesigned/Kit/SGRKit.h"
 #import "Artist.h"
@@ -120,6 +121,8 @@ static void hideStrip(UIView *strip) {
 %hook _TtCOOOE16PodcastUI_ECMKitO19LegacyUI_ECMCoreKit10Components18TabsSectionHeading2UI7Private9TabButton
 - (void)layoutSubviews {
     %orig;
+    // The strip stays Spotify's when the switch is off: the tabs then page as they always did.
+    if (!SGFlag(SGRKeyArtistHideTabs, YES)) return;
     for (UIView *v = ((UIView *)self).superview; v; v = v.superview) {
         if (![v.accessibilityIdentifier isEqualToString:@"Components.UI.TabsSectionHeading"]) continue;
         if (SGRArtistPageOf(v)) hideStrip(v);

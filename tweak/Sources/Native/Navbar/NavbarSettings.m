@@ -56,10 +56,22 @@ static void appendTab(NSDictionary *tab) {
     SGRefreshTabBar();
 }
 
-@interface SGTabPickerPage : SGPage
+// The icons a tab of the mod's own can wear: SPTEncoreIcon's class methods that draw a tab-like
+// glyph. The picker lists them by name and the editor stores the name.
+static NSArray<NSString *> *iconCatalog(void) {
+    return @[@"home", @"search", @"collection", @"heart", @"playlist", @"album", @"artist", @"podcasts",
+             @"audiobook", @"downloaded", @"bookmark", @"browse", @"star", @"user", @"events", @"queue",
+             @"plus", @"radio", @"gears", @"spotifyLogo"];
+}
+
+#pragma mark - links
+
+// "Add a tab" and the editor's link row: Spotify's own pages, or any link, handed back as an entry.
+@interface SGTabLinkPickerPage : SGPage
+@property (nonatomic, copy) void (^picked)(NSDictionary *tab);
 @end
 
-@implementation SGTabPickerPage {
+@implementation SGTabLinkPickerPage {
     UIView *_footer;
 }
 
@@ -119,11 +131,15 @@ static void appendTab(NSDictionary *tab) {
     return cell;
 }
 
+- (void)take:(NSDictionary *)tab {
+    if (self.picked) self.picked(tab);
+    [self.navigationController popViewControllerAnimated:YES];
+}
+
 - (void)tableView:(UITableView *)table didSelectRowAtIndexPath:(NSIndexPath *)path {
     [table deselectRowAtIndexPath:path animated:YES];
     if (path.section == 0) {
-        appendTab(tabPresets()[(NSUInteger)path.row]);
-        [self.navigationController popViewControllerAnimated:YES];
+        [self take:tabPresets()[(NSUInteger)path.row]];
         return;
     }
     UIAlertController *alert = [UIAlertController alertControllerWithTitle:@"Any link" message:@"Where the tab goes, and the glyph on it." preferredStyle:UIAlertControllerStyleAlert];
@@ -143,10 +159,173 @@ static void appendTab(NSDictionary *tab) {
     [alert addAction:[UIAlertAction actionWithTitle:@"Add" style:UIAlertActionStyleDefault handler:^(UIAlertAction *action) {
         NSString *title = alert.textFields[0].text, *uri = alert.textFields[1].text, *icon = alert.textFields[2].text;
         if (!uri.length) return;
-        appendTab(@{SGNavbarTitle: title.length ? title : uri, SGNavbarURI: uri, SGNavbarIcon: icon.length ? icon : @"star"});
-        [self.navigationController popViewControllerAnimated:YES];
+        [self take:@{SGNavbarTitle: title.length ? title : uri, SGNavbarURI: uri, SGNavbarIcon: icon.length ? icon : @"star"}];
     }]];
     [self presentViewController:alert animated:YES completion:nil];
+}
+
+@end
+
+#pragma mark - icons
+
+// The glyph of a tab, picked by name.
+@interface SGTabIconPickerPage : SGPage
+@property (nonatomic, copy) void (^picked)(NSString *icon);
+@end
+
+@implementation SGTabIconPickerPage
+
+- (instancetype)init {
+    if (!(self = [super initWithStyle:UITableViewStyleInsetGrouped])) return nil;
+    self.title = @"Choose an Icon";
+    return self;
+}
+
+- (NSInteger)tableView:(UITableView *)table numberOfRowsInSection:(NSInteger)section {
+    return (NSInteger)iconCatalog().count;
+}
+
+- (UIView *)tableView:(UITableView *)table viewForHeaderInSection:(NSInteger)section {
+    return SGSectionHeader(table, @"Spotify Encore");
+}
+
+- (CGFloat)tableView:(UITableView *)table heightForHeaderInSection:(NSInteger)section {
+    return SGSectionHeaderHeight;
+}
+
+- (UITableViewCell *)tableView:(UITableView *)table cellForRowAtIndexPath:(NSIndexPath *)path {
+    UITableViewCell *cell = SGDequeueCell(table, @"icon");
+    NSString *name = iconCatalog()[(NSUInteger)path.row];
+    SGFillCell(cell, name, nil, nil, nil);
+    cell.selectionStyle = UITableViewCellSelectionStyleDefault;
+    return cell;
+}
+
+- (void)tableView:(UITableView *)table didSelectRowAtIndexPath:(NSIndexPath *)path {
+    [table deselectRowAtIndexPath:path animated:YES];
+    if (self.picked) self.picked(iconCatalog()[(NSUInteger)path.row]);
+    [self.navigationController popViewControllerAnimated:YES];
+}
+
+@end
+
+#pragma mark - one tab
+
+// One tab of the list, edited: its name, its icon, its link and whether it is on the bar.
+@interface SGTabEditorPage : SGPage
+@property (nonatomic, copy) void (^changed)(NSDictionary *entry);
+- (instancetype)initWithEntry:(NSDictionary *)entry;
+@end
+
+@implementation SGTabEditorPage {
+    NSMutableDictionary *_entry;
+    UITextField *_name;
+}
+
+- (instancetype)initWithEntry:(NSDictionary *)entry {
+    if (!(self = [super initWithStyle:UITableViewStyleInsetGrouped])) return nil;
+    _entry = [entry mutableCopy];
+    self.title = entry[SGNavbarTitle] ?: @"Tab";
+    return self;
+}
+
+- (NSInteger)numberOfSectionsInTableView:(UITableView *)table {
+    return 2;
+}
+
+- (NSInteger)tableView:(UITableView *)table numberOfRowsInSection:(NSInteger)section {
+    if (section == 0) return 3;
+    return _entry[SGNavbarURI] ? 1 : 0;
+}
+
+- (NSString *)headerFor:(NSInteger)section {
+    return section == 0 ? @"Tab" : nil;
+}
+
+- (UIView *)tableView:(UITableView *)table viewForHeaderInSection:(NSInteger)section {
+    NSString *title = [self headerFor:section];
+    return title ? SGSectionHeader(table, title) : nil;
+}
+
+- (CGFloat)tableView:(UITableView *)table heightForHeaderInSection:(NSInteger)section {
+    return [self headerFor:section] ? SGSectionHeaderHeight : CGFLOAT_MIN;
+}
+
+- (CGFloat)tableView:(UITableView *)table heightForFooterInSection:(NSInteger)section {
+    return CGFLOAT_MIN;
+}
+
+- (UITableViewCell *)tableView:(UITableView *)table cellForRowAtIndexPath:(NSIndexPath *)path {
+    UITableViewCell *cell = SGDequeueCell(table, @"edit");
+    cell.accessoryView = nil;
+    cell.selectionStyle = UITableViewCellSelectionStyleDefault;
+    if (path.section == 0 && path.row == 0) {
+        SGFillCell(cell, @"Name", nil, nil, nil);
+        _name = [[UITextField alloc] initWithFrame:CGRectMake(0, 0, 150, 32)];
+        _name.text = _entry[SGNavbarTitle];
+        _name.textAlignment = NSTextAlignmentRight;
+        _name.returnKeyType = UIReturnKeyDone;
+        [_name addTarget:self action:@selector(nameChanged:) forControlEvents:UIControlEventEditingChanged];
+        cell.accessoryView = _name;
+        cell.selectionStyle = UITableViewCellSelectionStyleNone;
+    } else if (path.section == 0 && path.row == 1) {
+        SGFillCell(cell, @"Icon", _entry[SGNavbarIcon] ?: @"star", nil, nil);
+    } else if (path.section == 0 && path.row == 2) {
+        SGFillCell(cell, @"Show on the bar", [[self entryHidden] boolValue] ? @"Hidden" : @"Shown", nil, nil);
+        UISwitch *toggle = [UISwitch new];
+        toggle.onTintColor = SGGreen();
+        toggle.on = ![[self entryHidden] boolValue];
+        [toggle addTarget:self action:@selector(shownChanged:) forControlEvents:UIControlEventValueChanged];
+        cell.accessoryView = toggle;
+        cell.selectionStyle = UITableViewCellSelectionStyleNone;
+    } else {
+        SGFillCell(cell, @"Edit Link", _entry[SGNavbarURI], nil, @"link");
+    }
+    return cell;
+}
+
+- (NSNumber *)entryHidden {
+    return _entry[SGNavbarHidden] ?: @NO;
+}
+
+- (void)nameChanged:(UITextField *)field {
+    _entry[SGNavbarTitle] = field.text ?: @"";
+    [self report];
+}
+
+- (void)shownChanged:(UISwitch *)toggle {
+    if (toggle.on) [self->_entry removeObjectForKey:SGNavbarHidden];
+    else self->_entry[SGNavbarHidden] = @YES;
+    [self report];
+    [self.tableView reloadData];
+}
+
+- (void)report {
+    if (self.changed) self.changed([_entry copy]);
+}
+
+- (void)tableView:(UITableView *)table didSelectRowAtIndexPath:(NSIndexPath *)path {
+    [table deselectRowAtIndexPath:path animated:YES];
+    if (path.section == 0 && path.row == 1) {
+        SGTabIconPickerPage *picker = [SGTabIconPickerPage new];
+        picker.picked = ^(NSString *icon) {
+            self->_entry[SGNavbarIcon] = icon;
+            [self report];
+            [self.tableView reloadData];
+        };
+        [self.navigationController pushViewController:picker animated:YES];
+    } else if (path.section == 1) {
+        SGTabLinkPickerPage *picker = [SGTabLinkPickerPage new];
+        picker.picked = ^(NSDictionary *tab) {
+            self->_entry[SGNavbarURI] = tab[SGNavbarURI];
+            if ([tab[SGNavbarTitle] isKindOfClass:NSString.class]) self->_entry[SGNavbarTitle] = tab[SGNavbarTitle];
+            if ([tab[SGNavbarIcon] isKindOfClass:NSString.class]) self->_entry[SGNavbarIcon] = tab[SGNavbarIcon];
+            self.title = self->_entry[SGNavbarTitle];
+            [self report];
+            [self.tableView reloadData];
+        };
+        [self.navigationController pushViewController:picker animated:YES];
+    }
 }
 
 @end
@@ -300,12 +479,18 @@ typedef NS_ENUM(NSInteger, SGNavbarSection) {
 - (void)tableView:(UITableView *)table didSelectRowAtIndexPath:(NSIndexPath *)path {
     [table deselectRowAtIndexPath:path animated:YES];
     if (path.section == SGNavbarSectionTabs) {
-        NSMutableDictionary *entry = _entries[(NSUInteger)path.row];
-        entry[SGNavbarHidden] = [entry[SGNavbarHidden] boolValue] ? nil : @YES;
-        [self save];
-        [table reloadRowsAtIndexPaths:@[path] withRowAnimation:UITableViewRowAnimationNone];
+        NSUInteger row = (NSUInteger)path.row;
+        SGTabEditorPage *editor = [[SGTabEditorPage alloc] initWithEntry:_entries[row]];
+        editor.changed = ^(NSDictionary *entry) {
+            self->_entries[row] = [entry mutableCopy];
+            [self save];
+            [self.tableView reloadData];
+        };
+        [self.navigationController pushViewController:editor animated:YES];
     } else if (path.section == SGNavbarSectionAdd) {
-        [self.navigationController pushViewController:[SGTabPickerPage new] animated:YES];
+        SGTabLinkPickerPage *picker = [SGTabLinkPickerPage new];
+        picker.picked = ^(NSDictionary *tab) { appendTab(tab); };
+        [self.navigationController pushViewController:picker animated:YES];
     } else if (path.section == SGNavbarSectionReset) {
         [self reset];
     }

@@ -12,12 +12,14 @@
 //   ElementContentView<TabBarItemElement>, each with an SPTEncoreIconView and an SPTEncoreLabel.
 #import "Core/SGCore.h"
 #import "Navbar.h"
+#import "Bar.h"
+#import "BarBits.h"
 #import "Redesigned/Kit/SGRTokens.h"
 #import "Settings/SGPage.h"
 #import "Headers/SPTEncoreIconView.h"
 #import <objc/message.h>
 
-static char kBarKey, kHostKey;
+static char kBarKey, kHostKey, kCustomKey, kMirrorKey;
 static __weak UIView *sg_stockBar;
 static CGFloat sg_room, sg_glassHeight;   // see "room for the glass bar"
 
@@ -104,9 +106,26 @@ static id encoreIconOf(UIView *view) {
 // Encore draws a tab's icon from one SPTEncoreIcon in two states: isActive picks its filled variant.
 // Both are drawn on an icon view of our own, off screen, so the images do not wait for Spotify's
 // views to lay out and paint, and UITabBar swaps image and selectedImage itself.
+// Apple-style icons: the SF Symbol for a tab's name, when the key asks for them. Spotify's own
+// names are the only ones the row carries, so a name with no match keeps Spotify's glyph.
+static NSString *symbolForTab(NSString *title) {
+    static NSDictionary<NSString *, NSString *> *symbols;
+    static dispatch_once_t once;
+    dispatch_once(&once, ^{
+        symbols = @{@"Home": @"house.fill", @"Search": @"magnifyingglass",
+                    @"Your Library": @"music.note.list", @"Create": @"plus.circle.fill"};
+    });
+    return symbols[title] ?: @"circle.fill";
+}
+
 static UIImage *glyphOf(UIView *item, BOOL active) {
     UIView *live = iconIn(item);
     if (!live) return nil;
+    if (SGFlag(SGRKeyNavbarSymbols, NO)) {
+        UIImageConfiguration *configuration = [UIImageSymbolConfiguration configurationWithPointSize:22 weight:UIImageSymbolWeightSemibold];
+        UIImage *image = [UIImage systemImageNamed:symbolForTab(labelIn(item).text) withConfiguration:configuration];
+        if (image) return [image imageWithRenderingMode:UIImageRenderingModeAlwaysTemplate];
+    }
     CGSize size = live.bounds.size;
     id icon = encoreIconOf(live);
     Class viewClass = NSClassFromString(@"SPTEncoreIconView");
@@ -176,6 +195,50 @@ static void forwardTap(UIView *item) {
         SGLogLong(@"navbar", out);
     }
 }
+
+// The mod's own bar stands over the system one and takes its taps: a picked tab is replayed on
+// the Spotify item it mirrors, the same call the system bar made.
+@interface SGRTabBarMirror : NSObject <SGRCustomBarDelegate>
+@property (nonatomic, weak) UIView *stockBar;
+@property (nonatomic, copy) NSArray<UIView *> *sources;
+@end
+
+@implementation SGRTabBarMirror
+- (void)customBar:(SGRCustomBar *)bar didPickTab:(NSString *)tabID again:(BOOL)again {
+    for (UIView *source in self.sources) {
+        if (![labelIn(source).text isEqualToString:tabID]) continue;
+        forwardTap(source);
+        if ([tabID isEqualToString:@"Search"] && SGFlag(SGRKeyNavbarSearchKeyboard, NO)) {
+            dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(0.45 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
+                [SGRTabBarMirror focusSearch];
+            });
+        }
+        return;
+    }
+}
+
+// The Search page's field, wherever Spotify put it: the first editable text field that says Search.
++ (void)focusSearch {
+    UIWindow *key = nil;
+    for (UIScene *scene in UIApplication.sharedApplication.connectedScenes) {
+        if (![scene isKindOfClass:UIWindowScene.class]) continue;
+        for (UIWindow *window in ((UIWindowScene *)scene).windows) if (window.isKeyWindow) { key = window; break; }
+        if (key) break;
+    }
+    __block UITextField *field = nil;
+    SGForEachView(key, ^(UIView *view) {
+        if (field || ![view isKindOfClass:UITextField.class]) return;
+        UITextField *candidate = (UITextField *)view;
+        if (!candidate.enabled || !candidate.userInteractionEnabled || candidate.hidden || candidate.alpha < 0.05) return;
+        NSString *words = [NSString stringWithFormat:@"%@ %@ %@", candidate.placeholder ?: @"", candidate.accessibilityLabel ?: @"", NSStringFromClass(candidate.class)];
+        if ([words.lowercaseString containsString:@"search"]) field = candidate;
+    });
+    [field becomeFirstResponder];
+}
+- (id)customBarActionSource:(SGRCustomBar *)bar {
+    return bar;
+}
+@end
 
 #pragma mark - the system bar
 
@@ -250,14 +313,17 @@ static void forwardTap(UIView *item) {
 // sits in the compact view hidden above, so it went with it: only the field behind a page (Kit/SGRField.h)
 // faded to black, and the rows, covers and text over it ran on bright under the now playing bar and the
 // glass. The fade stands under the glass bar, so it moves and goes away with the bar.
-static const CGFloat kFadeRise = 112;
 static const NSUInteger kFadeStops = 7;
 
 @interface SGRTabBarHost : UIView
+- (void)showFade:(BOOL)show;
 @end
 
 @implementation SGRTabBarHost {
     CAGradientLayer *_fade;
+    BOOL _fadeWanted;
+    UIVisualEffectView *_blurView;
+    SGRTabBarBlur *_blurMask;
 }
 
 - (instancetype)initWithFrame:(CGRect)frame {
@@ -274,15 +340,53 @@ static const NSUInteger kFadeStops = 7;
     }
     _fade.colors = colors;
     _fade.locations = locations;
+    _fadeWanted = YES;
     [self.layer insertSublayer:_fade atIndex:0];
+
+    // The soft blur under the bar: a material view masked by a gradient whose ramp the Blur key
+    // sets. The blur's strength is the mask's coverage, which is all a public API can vary.
+    _blurView = [[UIVisualEffectView alloc] initWithEffect:[UIBlurEffect effectWithStyle:UIBlurEffectStyleSystemUltraThinMaterialDark]];
+    _blurView.userInteractionEnabled = NO;
+    _blurMask = [SGRTabBarBlur new];
+    _blurView.maskView = _blurMask;
+    [self insertSubview:_blurView atIndex:0];
     return self;
+}
+
+// Chroma's SGRTabBarHost reads _fadeWanted: the fade can be switched off without taking its host
+// down, because the host also makes the room under Spotify's bar.
+- (void)showFade:(BOOL)show {
+    _fadeWanted = show;
+    _fade.hidden = !show;
+    [self setNeedsLayout];
+}
+
+// The keys: how strong the fade is (half black at its top, times this), and how far it reaches
+// over the page (the height under the bar).
+static CGFloat fadeRise(void) {
+    NSInteger amount = SGInt(SGRKeyNavbarUnderHeight, 50);
+    return 40 + 160 * MAX(0, MIN(100, amount)) / 100.0;
+}
+
+static CGFloat fadeStrength(void) {
+    NSInteger amount = SGInt(SGRKeyNavbarFadeAmount, 50);
+    return MAX(0, MIN(100, amount)) / 100.0;
 }
 
 - (void)layoutSubviews {
     [super layoutSubviews];
-    CGRect bounds = self.bounds;
-    CGRect fade = CGRectMake(0, -kFadeRise, bounds.size.width, bounds.size.height + kFadeRise);
+    CGRect all = self.bounds;
+    CGFloat blur = MAX(0, MIN(100, SGInt(SGRKeyNavbarBlur, 50))) / 100.0;
+    _blurView.frame = all;
+    _blurMask.frame = _blurView.bounds;
+    _blurMask.rampHeight = 10 + 70 * blur;
+    _blurView.alpha = blur;
+    if (!_fadeWanted) return;
+    CGRect bounds = all;
+    CGFloat rise = fadeRise();
+    CGRect fade = CGRectMake(0, -rise, bounds.size.width, bounds.size.height + rise);
     if (!CGRectEqualToRect(_fade.frame, fade)) _fade.frame = fade;
+    _fade.opacity = (float)fadeStrength();
 }
 
 - (UIEdgeInsets)safeAreaInsets {
@@ -393,7 +497,7 @@ static void syncBar(UIView *stockBar) {
     }
     UIColor *accent = SGRAccent();
     if (![bar.tintColor isEqual:accent]) bar.tintColor = accent;
-    UIView *host = objc_getAssociatedObject(stockBar, &kHostKey);
+    SGRTabBarHost *host = objc_getAssociatedObject(stockBar, &kHostKey);
 
     for (UIView *sub in stockBar.subviews) {
         if (sub == host) continue;
@@ -431,11 +535,47 @@ static void syncBar(UIView *stockBar) {
         if (!item.image) item.image = glyphOf(sources[i], NO);
         if (!item.selectedImage || item.selectedImage == item.image) item.selectedImage = glyphOf(sources[i], YES);
         missing |= !item.image || !item.selectedImage;
-        NSString *title = hideLabels ? nil : labelIn(sources[i]).text;
+        BOOL own = [NSStringFromClass(sources[i].class) containsString:@"SGRTabItemView"];
+        BOOL compact = own && SGFlag(SGRKeyCustomTabCompact, NO);
+        NSString *title = hideLabels || compact ? nil : labelIn(sources[i]).text;
         if (hideLabels ? item.title != nil : title.length && ![title isEqualToString:item.title]) item.title = title;
         if (!selected && isActive(sources[i])) selected = item;
     }
     if (selected && bar.selectedItem != selected) bar.selectedItem = selected;
+
+    // The custom bar (Bar.h) draws the same tabs; Custom navbar picks which bar is live. The
+    // system bar stays built either way: its glass height is what the room under Spotify's bar is
+    // measured from.
+    BOOL own = SGEnabled(SGRKeyNavbar);
+    SGRCustomBar *custom = objc_getAssociatedObject(stockBar, &kCustomKey);
+    SGRTabBarMirror *mirror = objc_getAssociatedObject(stockBar, &kMirrorKey);
+    if (!custom) {
+        custom = [[SGRCustomBar alloc] initWithFrame:host.bounds];
+        mirror = [SGRTabBarMirror new];
+        mirror.stockBar = stockBar;
+        custom.delegate = mirror;
+        objc_setAssociatedObject(stockBar, &kCustomKey, custom, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+        objc_setAssociatedObject(stockBar, &kMirrorKey, mirror, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+        [host addSubview:custom];
+    }
+    mirror.sources = sources;
+    NSMutableArray<SGRBarTabContent *> *contents = [NSMutableArray array];
+    NSString *activeTitle = nil;
+    for (UIView *source in sources) {
+        NSString *title = labelIn(source).text ?: NSStringFromClass(source.class);
+        SGRBarTabContent *content = [SGRBarTabContent new];
+        content.tabID = title;
+        content.title = title;
+        content.image = glyphOf(source, NO);
+        content.selectedImage = glyphOf(source, YES) ?: content.image;
+        content.tapAction = SGRBarActionTab;
+        [contents addObject:content];
+        if (!activeTitle && isActive(source)) activeTitle = title;
+    }
+    [custom setTabs:contents];
+    if (activeTitle) [custom setSelectedTabID:activeTitle animated:NO];
+    custom.hidden = !own;
+    bar.hidden = own;
     // An icon view Spotify has not built yet is looked for again shortly, not on the next touch.
     static NSUInteger retries;
     if (missing && retries++ < 40) {
@@ -450,8 +590,11 @@ static void syncBar(UIView *stockBar) {
     CGRect frame = CGRectMake(0, CGRectGetMaxY(bounds) - height, width, height);
     if (!CGRectEqualToRect(host.frame, frame)) host.frame = frame;
     if (!CGRectEqualToRect(bar.frame, host.bounds)) bar.frame = host.bounds;
+    if (!CGRectEqualToRect(custom.frame, host.bounds)) custom.frame = host.bounds;
+    [host bringSubviewToFront:custom];
     if (host.superview != stockBar) [stockBar addSubview:host];
     else if (stockBar.subviews.lastObject != host) [stockBar bringSubviewToFront:host];
+    [host showFade:SGFlag(SGRKeyNavbarFade, YES)];
     logBarOnce(bar);
     makeRoom(containerOf(stockBar));
 }

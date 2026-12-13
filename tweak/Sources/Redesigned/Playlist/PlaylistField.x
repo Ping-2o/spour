@@ -1,7 +1,7 @@
 // Playlist redesign: the artwork field behind the whole page, and what the switch forces.
 //
 // Tree (trees/clean/playlist/02.txt:23 and :1096): FTPViewController's view holds the list
-// (ListUXPlatform_FreeTierPlaylistImpl.FTPTouchCancellingCollectionView, id=SPTFreeTierPlaylistTableView,
+// (ListUXPlatform_FreeTierPlaylistImpl.FTPPlaylistCollectionView, id=SPTFreeTierPlaylistTableView,
 // the size of the window) and, after it and so over it, the header (id=PL.Header). Neither scrolls the
 // other: the list keeps its frame and the header's y runs from -134 at rest to -529 scrolled, so a field
 // put behind both stays still while the cover at the top of the header slides up over it -- which is what
@@ -83,7 +83,7 @@ static SGRArtworkField *fieldIn(UIView *page) {
 
 // The list paints itself the base surface from its own pass rather than through a layer that the repaint
 // hook would hear about, so it is cleared where it is laid out.
-%hook _TtC35ListUXPlatform_FreeTierPlaylistImpl32FTPTouchCancellingCollectionView
+%hook _TtC35ListUXPlatform_FreeTierPlaylistImpl25FTPPlaylistCollectionView
 - (void)layoutSubviews {
     %orig;
     UIScrollView *list = (UIScrollView *)self;
@@ -112,6 +112,6 @@ static SGRArtworkField *fieldIn(UIView *page) {
     %init;
     SGRequireClasses(@[
         @"_TtC35ListUXPlatform_FreeTierPlaylistImpl17FTPViewController",
-        @"_TtC35ListUXPlatform_FreeTierPlaylistImpl32FTPTouchCancellingCollectionView",
+        @"_TtC35ListUXPlatform_FreeTierPlaylistImpl25FTPPlaylistCollectionView",
     ]);
 }

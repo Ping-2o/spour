@@ -10,6 +10,7 @@
 #import "Core/SGCore.h"
 #import "SGRKaraokeView.h"
 #import "LyricsText.h"
+#import "LyricsLook.h"
 #import "MeaningSheet.h"
 #import "Shared/LyricsSources/LyricsSources.h"
 #import "Shared/Player/PlayerEvents.h"
@@ -1087,11 +1088,8 @@ typedef struct {
     if (!self) return nil;
     self.hidden = YES;
     _focus = _openBreak = -1;
-    _fontSize = kFontSize;
     _margin = kMargin;
-    _lineGap = kLineGap;
-    _blurPerLine = kBlurPerLine;
-    _maxBlur = kMaxBlur;
+    [self applyLook];
     _shown = [NSMutableDictionary dictionary];
     _sightArrangement = NSUIntegerMax;
     _fade = [CAGradientLayer layer];
@@ -1119,6 +1117,7 @@ typedef struct {
     [NSNotificationCenter.defaultCenter addObserver:self selector:@selector(playerTransitionChanged:) name:SGPlayerTransitionNotification object:nil];
     [NSNotificationCenter.defaultCenter addObserver:self selector:@selector(playerTransitionChanged:) name:SGPlayerTransitionEndedNotification object:nil];
     [NSNotificationCenter.defaultCenter addObserver:self selector:@selector(restyle) name:SGRLyricsTextDidChangeNotification object:nil];
+    [NSNotificationCenter.defaultCenter addObserver:self selector:@selector(lookChanged) name:SGRLyricsLookDidChangeNotification object:nil];
     // A locked phone leaves the card in its window, so the link has to be put down by the app going
     // away rather than by the view going: see scheduleLink.
     [NSNotificationCenter.defaultCenter addObserver:self selector:@selector(scheduleLink) name:UIApplicationDidBecomeActiveNotification object:nil];
@@ -1407,6 +1406,23 @@ typedef struct {
                                      translation:_hasTranslation && SGFlag(SGRKeyLyricsTranslation, NO)];
 }
 
+// The look the Adjust lyrics page sets (LyricsLook.h): the type size, line gap and blur the view is
+// made with. Read once at init and again whenever the page changes one; a change rebuilds the song at
+// the next layout pass, which measures it again off the main thread.
+- (void)applyLook {
+    SGRLyricsLookValues look = SGRLyricsLookNow();
+    _fontSize = kFontSize * look.size;
+    _lineGap = kLineGap * look.spacing;
+    _blurPerLine = kBlurPerLine * look.blur;
+    _maxBlur = kMaxBlur * (0.5 + look.blur);
+}
+
+- (void)lookChanged {
+    [self applyLook];
+    _builtWidth = 0;
+    [self setNeedsLayout];
+}
+
 // A switch of the menu or the Lyrics page's order: the song is measured again in the new style off
 // the main thread, as for a new width, but the lines on the page stay until it is in, and then the
 // new ones crossfade over them where they were, so nothing blinks and nothing is lost of the place.
@@ -1690,7 +1706,7 @@ typedef struct {
     _clock = raw < 0 || fabs(error) > kClockSnapMs ? reported : predicted + error * kClockPull;
     _reported = raw;
     _clockTime = shown;
-    return _clock;
+    return _clock + SGRLyricsOffsetForTrack(_track) * 1000;
 }
 
 - (void)tick {

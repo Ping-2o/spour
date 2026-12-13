@@ -135,9 +135,20 @@ extern SGLyricsAsk SGBiniLyricsAsk;
 extern SGLyricsAsk SGMusixmatchAsk;
 extern SGLyricsAsk SGUnisonAsk;
 extern SGLyricsAsk SGNetEaseAsk;
+extern SGLyricsAsk SGKugouAsk;
+extern SGLyricsAsk SGQQMusicAsk;
 extern SGLyricsAsk SGLrcLibAsk;
 extern SGLyricsAsk SGSpicyLyricsAsk;
 NSString *SGSpicyLyricsAPIKey(void);
 SGModRow *SGSpicyLyricsAPIKeyRow(void);
 
 UIViewController *SGLyricsSourcesPage(void);   // the ordered list on the Lyrics page
+
+// One ask of a source, kept while the walk runs: which source was asked, which turn it was, when it
+// was asked and answered, and what it answered with.
+@interface SGLyricsAsked : NSObject
+@property (nonatomic, copy) NSString *provider;
+@property (nonatomic) NSInteger turn;
+@property (nonatomic) double askedAt, answeredAt;
+@property (nonatomic, strong) SGLyricsResult *result;
+@end

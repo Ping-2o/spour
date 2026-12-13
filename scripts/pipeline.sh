@@ -99,6 +99,18 @@ else
   echo "==> no Xcode selected: building without the Live Activity extension"
 fi
 
+# The Safari web extension hands Spotify links from Safari to the app instead of the web player. It is
+# only a content script plus a no-op handler, so clang (the same iPhoneOS SDK) is enough to build it.
+if xcrun --sdk iphoneos --find clang >/dev/null 2>&1; then
+  EXT_DIR="$ROOT/out/extension"
+  unzip -p "$IN" "${APP_DIR}Info.plist" > "$ROOT/out/.info.plist"
+  "$ROOT/scripts/build-links-extension.sh" "$ROOT/out/.info.plist" "$EXT_DIR"
+  rm -f "$ROOT/out/.info.plist"
+  FILES+=("$EXT_DIR/SpotifyGlassLinks.appex")
+else
+  echo "==> no Xcode selected: building without the Links extension"
+fi
+
 # Spotify's widget reads what the app writes through App Group suites the re-signed IPA is not entitled
 # to; this dylib, loaded by the app and by the widget, puts both on a group the signature does have.
 echo "==> building the App Group shim"
@@ -106,6 +118,17 @@ GROUPS_DYLIB="$ROOT/out/SpotifyGlassAppGroups.dylib"
 xcrun --sdk iphoneos clang -target arm64-apple-ios16.0 -dynamiclib -fobjc-arc -Os -framework Foundation -framework Security \
   -install_name @rpath/SpotifyGlassAppGroups.dylib -o "$GROUPS_DYLIB" "$ROOT/extension/AppGroups/AppGroups.m"
 FILES+=("$GROUPS_DYLIB")
+
+# AutoMix's planners are Swift satellites: the private SonicKit module is not in the SDK, so they
+# are only built when swiftc is there.
+if xcrun --sdk iphoneos --find swiftc >/dev/null 2>&1; then
+  echo "==> building the AutoMix satellites"
+  AUTOMIX_DIR="$ROOT/out/automix"
+  "$ROOT/scripts/build-automix-extension.sh" "$AUTOMIX_DIR"
+  FILES+=("$AUTOMIX_DIR/Frameworks/SpotifyGlassAutoMix.dylib" "$AUTOMIX_DIR/Frameworks/SpotifyGlassAutoMix26.dylib")
+else
+  echo "==> no Xcode selected: building without the AutoMix satellites"
+fi
 
 echo "==> injecting"
 # -w drops the Watch app: its companion-app key would still name com.spotify.client and block the install.
@@ -115,6 +138,20 @@ python3 "$ROOT/scripts/merge-local-network-plist.py" "$ROOT/out/.info.plist" \
 rm -f "$ROOT/out/.info.plist"
 cyan -i "$IN" -o "$OUT" -f "${FILES[@]}" -l "$ROOT/out/.injection.plist" ${BUNDLE_ID:+-b "$BUNDLE_ID"} ${NAME:+-n "$NAME"} ${ICON:+-k "$ICON"} -w -s --overwrite
 rm -f "$ROOT/out/.injection.plist"
+
+# The App Group shim has to be loaded before the tweak, and the order is an emergent property of deb
+# expansion plus cyan appending each dylib: assert it instead of trusting FILES to stay that way.
+MAIN_BIN="${APP_DIR}Spotify"
+unzip -p "$OUT" "$MAIN_BIN" > "$ROOT/out/.main.bin"
+WEAK_LOADS="$(otool -l "$ROOT/out/.main.bin" | awk '/LC_LOAD_WEAK_DYLIB/{f=1} f && /name @rpath\//{print $2; f=0}')"
+rm -f "$ROOT/out/.main.bin"
+GROUPS_LINE="$(printf '%s\n' "$WEAK_LOADS" | grep -n '^@rpath/SpotifyGlassAppGroups\.dylib$' | cut -d: -f1 || true)"
+TWEAK_LINE="$(printf '%s\n' "$WEAK_LOADS" | grep -n '^@rpath/spotifyglass\.dylib$' | cut -d: -f1 || true)"
+if [ -z "$GROUPS_LINE" ] || [ -z "$TWEAK_LINE" ] || [ "$GROUPS_LINE" -ge "$TWEAK_LINE" ]; then
+  echo "the main binary must load @rpath/SpotifyGlassAppGroups.dylib before @rpath/spotifyglass.dylib (LC_LOAD_WEAK_DYLIB); it loads:" >&2
+  printf '%s\n' "$WEAK_LOADS" >&2
+  exit 1
+fi
 
 echo "==> loading the App Group shim in the home screen widget"
 WIDGET_BIN="${APP_DIR}PlugIns/WidgetExtension.appex/WidgetExtension"

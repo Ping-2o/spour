@@ -27,6 +27,9 @@
 #import "Core/SGCore.h"
 #import "Redesigned/Kit/SGRKit.h"
 #import "Home.h"
+#import "HomeKeys.h"
+#import "HomeReader.h"
+#import "HomeFriday.h"
 
 typedef NS_ENUM(NSInteger, SGRHomeKind) {
     SGRHomeKindPending,   // the section's root is not in the cell yet: left as it is
@@ -56,6 +59,33 @@ static BOOL contentNames(UIView *content, NSString *marker) {
 
 static BOOL isSection(UIView *content) {
     return contentNames(content, @"Home_EvoPageImpl13HomeStructure");
+}
+
+static SGRHomeFridayState *fridayState(void) {
+    static SGRHomeFridayState *state;
+    if (!state) state = [SGRHomeFridayState new];
+    return state;
+}
+
+// Podcast, episode and audiobook shelves are the same classes as a music shelf; their content says
+// what they are. A show named in SGRHomePodcastNames is dropped by its heading or artist line too.
+static BOOL looksPodcast(UIView *content, SGRHomeSectionInfo *info) {
+    __block BOOL named = NO;
+    SGForEachView(content, ^(UIView *v) {
+        NSString *name = NSStringFromClass(v.class);
+        if ([name containsString:@"Podcast"] || [name containsString:@"Episode"] || [name containsString:@"Audiobook"]) named = YES;
+    });
+    if (named) return YES;
+    if (!info) return NO;
+    NSString *wanted = [NSUserDefaults.standardUserDefaults stringForKey:SGRHomePodcastNames];
+    if (!wanted.length) return NO;
+    for (NSString *part in [wanted componentsSeparatedByString:@","]) {
+        NSString *name = [part stringByTrimmingCharactersInSet:NSCharacterSet.whitespaceCharacterSet];
+        if (!name.length) continue;
+        if ([info.title rangeOfString:name options:NSCaseInsensitiveSearch].location != NSNotFound) return YES;
+        if ([info.artist rangeOfString:name options:NSCaseInsensitiveSearch].location != NSNotFound) return YES;
+    }
+    return NO;
 }
 
 static void logOnce(NSString *what) {
@@ -98,11 +128,37 @@ static SGRHomeKind kindOf(UIView *content, NSString **rootName) {
     UIView *root = content.subviews.firstObject.subviews.firstObject;
     if (!root) return SGRHomeKindPending;
     *rootName = NSStringFromClass(root.class);
+    SGRHomeSectionInfo *info = [SGRHomeSectionReader read:content];
+    if ([fridayState() isFriday:content]) {
+        logOnce(@"dropped a Friday shelf");
+        return SGRHomeKindDrop;
+    }
+    if (SGFlag(SGRHomeHidePodcasts, NO) && looksPodcast(content, info)) {
+        logOnce(@"dropped a podcast shelf");
+        return SGRHomeKindDrop;
+    }
     static Class shelf;
     if (!shelf) shelf = NSClassFromString(@"_TtC16Home_CarouselKit29TouchCancellingCollectionView");
     if (shelf && [root isKindOfClass:shelf]) return SGRHomeKindKeep;
-    if ([root isKindOfClass:UICollectionView.class]) return gridKind((UICollectionView *)root);
-    if ([root isKindOfClass:UIStackView.class]) return stackKind((UIStackView *)root);
+    if ([root isKindOfClass:UICollectionView.class]) {
+        SGRHomeKind kind = gridKind((UICollectionView *)root);
+        if (kind == SGRHomeKindKeep && SGFlag(SGRHomeHideShortcuts, NO)) {
+            logOnce(@"dropped the shortcuts grid");
+            return SGRHomeKindDrop;
+        }
+        return kind;
+    }
+    if ([root isKindOfClass:UIStackView.class]) {
+        SGRHomeKind kind = stackKind((UIStackView *)root);
+        if (kind == SGRHomeKindKeep && SGFlag(SGRHomeHideDJ, NO)) {
+            logOnce(@"dropped the DJ");
+            return SGRHomeKindDrop;
+        }
+        return kind;
+    }
+    if ([*rootName containsString:@"MediumCardAnimatingLayout"]) {
+        return SGFlag(SGRHomeShowPreviews, NO) ? SGRHomeKindKeep : SGRHomeKindDrop;
+    }
     return SGRHomeKindDrop;
 }
 

@@ -1,5 +1,5 @@
 // A double tap on the player, read against the grid Settings draws: the recognizer, what each cell does
-// and the playback controller it does it with. Which view of the player it goes on is each look's own
+// and the player controls it does it with. Which view of the player it goes on is each look's own
 // hookup (Native/Player/PlayerGestures.x, Redesigned/Player/PlayerGestures.x), which call SGGestureAttach.
 //
 // The player already answers a sideways swipe with the next track and a vertical drag with the
@@ -8,7 +8,7 @@
 #import "Gestures.h"
 #import "Headers/SPTNowPlayingPlaybackController.h"
 
-static __weak SPTNowPlayingPlaybackControllerImplementation *sg_player;
+static __weak _TtC23NowPlaying_PlatformImpl28StatefulPlayerImplementation *sg_player;
 static void (^sg_observer)(SGGestureAction action);
 
 void SGGestureSetObserver(void (^observer)(SGGestureAction action)) {
@@ -18,35 +18,46 @@ void SGGestureSetObserver(void (^observer)(SGGestureAction action)) {
 #pragma mark - what a cell does
 
 static void perform(SGGestureAction action) {
-    SPTNowPlayingPlaybackControllerImplementation *player = sg_player;
+    _TtC23NowPlaying_PlatformImpl28StatefulPlayerImplementation *player = sg_player;
     if (!player) return;
     if (action != SGGestureNothing && sg_observer) sg_observer(action);
+    SPTPlayerRestrictions *restrictions = player.restrictions;
     switch (action) {
         case SGGestureNothing:
             break;
         case SGGestureSeekBack:
-            if (player.seekingAllowed) [player seekBackwardBySeconds:SGGestureStep()];
+            if (!restrictions.disallowSeeking) [player seekRelativeToCurrentPositionBy:-SGGestureStep()];
             break;
         case SGGestureSeekForward:
-            if (player.seekingAllowed) [player seekForwardBySeconds:SGGestureStep()];
+            if (!restrictions.disallowSeeking) [player seekRelativeToCurrentPositionBy:SGGestureStep()];
             break;
         case SGGesturePlayPause:
-            if (player.isPaused ? !player.disallowResuming : !player.disallowPausing) {
-                [player setPaused:!player.isPaused];
+            if (player.isPaused ? !restrictions.disallowResuming : !restrictions.disallowPausing) {
+                [player setIsPaused:!player.isPaused];
             }
             break;
         case SGGestureNextTrack:
-            if (player.canSkipNext) [player skipToNextWhileDragging:NO];
+            if (!restrictions.disallowSkippingToNextTrack) [player skipToNextTrackTimes:1 whileDragging:NO];
             break;
         case SGGesturePreviousTrack:
-            [player skipToPreviousWhileDragging:NO];
+            if (!restrictions.disallowSkippingToPreviousTrack) [player skipToPreviousTrackTimes:1 whileDragging:NO];
             break;
         case SGGestureShuffle:
-            [player setGlobalShuffleMode:!player.isShuffling];
+            if (!restrictions.disallowTogglingShuffle) [player setIsShufflingContext:!player.isShufflingContext];
             break;
-        case SGGestureRepeat:
-            [player toggleRepeatMode];
+        case SGGestureRepeat: {
+            SPTPlayerOptions *options = [[player.playerState options] copy];
+            if (options.repeatingTrack) {
+                options.repeatingTrack = NO;
+                options.repeatingContext = NO;
+            } else if (options.repeatingContext) {
+                options.repeatingTrack = YES;
+            } else {
+                options.repeatingContext = YES;
+            }
+            [player setOptions:options];
             break;
+        }
     }
 }
 
@@ -106,7 +117,10 @@ static NSUInteger tapsAbove(UIView *host) {
 }
 
 void SGGestureAttach(UIView *host) {
-    if (!host || !SGFlag(SGKeyGestures, NO)) return;
+    if (!host) return;
+    // The hold has its own switch, so it goes on whether or not the double tap is on.
+    SGHoldAttach(host);
+    if (!SGFlag(SGKeyGestures, NO)) return;
     UITapGestureRecognizer *tap = objc_getAssociatedObject(host, &kTapKey);
     if (!tap) {
         tap = [[UITapGestureRecognizer alloc] initWithTarget:target() action:@selector(doubleTapped:)];
@@ -123,11 +137,11 @@ void SGGestureAttach(UIView *host) {
 
 #pragma mark - hooks
 
-%hook SPTNowPlayingPlaybackControllerImplementation
-- (id)initWithPlayer:(id)player testManager:(id)manager inStreamClient:(id)client {
-    id controller = %orig;
-    sg_player = controller;
-    return controller;
+%hook _TtC23NowPlaying_PlatformImpl28StatefulPlayerImplementation
+- (id)init {
+    id player = %orig;
+    sg_player = player;
+    return player;
 }
 %end
 
@@ -136,5 +150,5 @@ void SGGestureAttach(UIView *host) {
 // gesture; the tap goes back to Spotify with the switch.
 %ctor {
     %init;
-    SGRequireClasses(@[@"SPTNowPlayingPlaybackControllerImplementation"]);
+    SGRequireClasses(@[@"_TtC23NowPlaying_PlatformImpl28StatefulPlayerImplementation"]);
 }

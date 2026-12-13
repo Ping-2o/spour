@@ -22,6 +22,8 @@
 #import "Core/SGCore.h"
 #import "Redesigned/Kit/SGRKit.h"
 #import "Player.h"
+#import "PlayerUpNext.h"
+#import "PlayerVolume.h"
 
 static const CGFloat kLyricsGlyphSize = 20;
 // Filled and at full strength while the lyrics are up, the way the Music app marks the control that is on.
@@ -157,6 +159,16 @@ static UIViewController *unitOf(UIView *view) {
     return [next isKindOfClass:UIViewController.class] && ((UIViewController *)next).viewIfLoaded == view ? (UIViewController *)next : nil;
 }
 
+// The player's own view, the first controller up the chain with a full screen's worth of height.
+static UIView *playerViewFor(UIView *view) {
+    for (UIResponder *next = view.nextResponder; next; next = next.nextResponder) {
+        if (![next isKindOfClass:UIViewController.class]) continue;
+        UIView *candidate = ((UIViewController *)next).viewIfLoaded;
+        if (candidate && candidate.bounds.size.height > 300) return candidate;
+    }
+    return view;
+}
+
 // The arranged view drawn right above `row` in its stack, by where the stack put them.
 static UIView *rowAbove(UIView *row) {
     UIView *best = nil;
@@ -246,8 +258,12 @@ static void lowerRow(UIView *row) {
 
     UIView *queue = SGRFindByIdentifier(host, @"QueueButtonNowPlaying", &kQueueKey);
     CGFloat queueFrom = moveTo(arrangedAround(queue, host), queue, CGPointMake(CGRectGetMidX(queue.bounds), CGRectGetMidY(queue.bounds)), host, round(width * (rtl ? kLeading : kTrailing)));
+    // The queue button opens the redesign's up next page instead of Spotify's queue while that is on.
+    SGRUpNextAttachToQueueControl(queue);
 
     lowerRow(host);
+    // The volume row, when asked for, sits just above the footer row, inside the player.
+    SGRVolumeAttachToPlayer(playerViewFor(host), SGRowIn(host));
 
     static dispatch_once_t once;
     dispatch_once(&once, ^{

@@ -141,9 +141,15 @@ static void blocked(NSString *what) {
 }
 %end
 
+%end
+
+// The token bridge moved from Connectivity_SessionImpl to Authentication_AuthAPI in 9.2.8; its own
+// group so a build without it keeps the session-service hooks above.
+%group SessionOAuth
+
 // The OAuth token's expiry: held a year out, so no timer on the app's side calls the token expired.
 // The property is readonly and written from C++, so the ivar is set as well as the setter.
-%hook _TtC24Connectivity_SessionImplP33_831B98CC28223E431E21CD27ADD20AF222OauthAccessTokenBridge
+%hook _TtC22Authentication_AuthAPIP33_51216C0E0622094D354255A3124BC44D22OauthAccessTokenBridge
 - (NSDate *)expiresAt {
     return [NSDate dateWithTimeIntervalSinceNow:365 * 24 * 60 * 60];
 }
@@ -235,6 +241,10 @@ void SGStartSessionProtection(void) {
     if (hasMethods(@"_TtC24Connectivity_SessionImpl18SessionServiceImpl",
                    @[@"automatedLogoutThenLogin", @"userInitiatedLogout", @"sessionDidLogout:withReason:"])) {
         %init(SessionConnectivity);
+    }
+    if (hasMethods(@"_TtC22Authentication_AuthAPIP33_51216C0E0622094D354255A3124BC44D22OauthAccessTokenBridge",
+                   @[@"expiresAt", @"setExpiresAt:", @"init"])) {
+        %init(SessionOAuth);
     }
     if (hasMethods(@"ARTWebSocketTransport", @[@"webSocket:didReceiveMessage:", @"webSocket:didFailWithError:"])) {
         %init(SessionAbly);

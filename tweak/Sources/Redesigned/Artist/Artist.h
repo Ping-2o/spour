@@ -9,13 +9,55 @@
 //     ArtistField.x     the photo's field behind the whole page, the page kept clear on it, the tab strip
 //                       gone (the Music list is the page), the flags the screen forces
 //     ArtistHeader.x    the header: the photo full bleed dissolving into the field, and the Kit's
-//                       SGRHeaderInfo over it -- the name, the listeners, shuffle, a white Play and Follow
-//     ArtistSections.x  the sections the Music list carries that are not the artist's music: its videos
-//     ArtistFollow.x    whether the artist is followed, from Spotify's collection, for Follow's glyph
+//                       SGRHeaderInfo over it -- the name, the listeners, shuffle, a Play and Follow
+//     ArtistSections.x  the sections the Music list carries that are not the artist's music: its videos,
+//                       the pick, the countdown, About
+//     ArtistFollow.x    whether the artist is followed, from Spotify's collection, for Follow's glyph;
+//                       and the artist's Spotify side, its URI and name
+//     ArtistLiked.x     the liked songs row's chip: covers, heart, count, chevron
+//     ArtistAbout.x     the About button on the biography card and the About sheet
+//     ArtistPreview.m   the small artist page at the top of the Artists page
+//     ArtistSettings.m  the Artists page itself
 //
 // Every hook installs only while Redesigned UI is on (SGRedesignedUI); the native look's do not then.
 // Threading: main thread only.
 #import <UIKit/UIKit.h>
+
+// The redesign's own switches, Mod Settings > Artists, read once at launch like every other. The
+// names are Chroma's, so a setting someone made in either build is the one this one reads.
+#define SGRKeyArtistHideTabs @"spotifyglass.redesign.artist.hideTabs"          // on: the Music list is the page
+#define SGRKeyArtistHideVideos @"spotifyglass.redesign.artist.hideVideos"      // on: the videos leave the list
+#define SGRKeyArtistHideAbout @"spotifyglass.redesign.artist.hideAbout"        // off: About stays
+#define SGRKeyArtistHidePick @"spotifyglass.redesign.artist.hidePick"          // off: the pick stays
+#define SGRKeyArtistHideCountdown @"spotifyglass.redesign.artist.hideCountdown" // off: the countdown stays
+#define SGRKeyArtistLikedStyle @"spotifyglass.redesign.artist.likedStyle"      // 0 heart, 1 covers, 2 covers and chevron
+#define SGRKeyArtistListenersInAbout @"spotifyglass.redesign.artist.listenersInAbout" // off: under the name
+#define SGRKeyArtistAccentPlay @"spotifyglass.redesign.artist.accentPlay"      // off: the Play is white on the field
+#define SGRKeyArtistMotion @"spotifyglass.redesign.artist.motion"              // on: the artist photo drifts
+#define SGRKeyArtistMusicLayout @"spotifyglass.redesign.artist.musicLayout"    // 0 the pick on a card, 1 Spotify's
+#define SGRKeyArtistReleaseShelves @"spotifyglass.redesign.artist.releaseShelves" // on: releases in rows
+
+// Mod Settings > Artists (ArtistSettings.m).
+UIViewController *SGRArtistSettingsPage(void);
+
+// ArtistLiked.x. The chip's look: the covers Spotify's liked row shows, the heart and the count, and the
+// chevron when the style asks for it. Shared with the Artists page preview (ArtistPreview.m).
+@interface SGRArtistLikedDecor : UIView
+@property (nonatomic) BOOL showsCovers;
+@property (nonatomic) BOOL showsChevron;
+- (void)showCount:(NSInteger)count covers:(NSArray<UIImage *> *)covers;
+- (CGFloat)wantedWidth;
+@end
+
+// ArtistPreview.m. The small artist page at the top of the Artists page, drawn from the switches on it.
+@interface SGRArtistPreviewCard : UIView
+- (void)conditionsChanged;
++ (CGFloat)wantedHeight;
+@end
+
+// ArtistAbout.x. The About sheet for the page `view` is on, with the biography of its card when the
+// card is there: from the card's ⓘ, and from a tap on the artist's photo (ArtistHeader.x).
+void SGRArtistShowAbout(UIView *view);
 
 // The artist page `view` is on, or nil: the TemplateView with the identifier creator-page.
 UIView *SGRArtistPageOf(UIView *view);

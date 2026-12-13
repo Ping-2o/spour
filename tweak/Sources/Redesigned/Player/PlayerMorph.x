@@ -1,26 +1,11 @@
 // Player redesign: the player grows out of the now playing bar's card and the cover flies out of the
 // card's artwork, the way the Music app opens its player, instead of Spotify's slide up and fade.
 //
-// Spotify 9.1.78 runs the open and the close through SPTBarOverlayPresentationTransition: it hides the
-// real bar and tab bar, moves stand-ins, and sets -setProgress: (0 the bar, 1 the player, clamped) on
-// every frame of its own display link, from a spring when tapped and from the finger when dragged
-// (setProgress: at 0x109815464). There it sets the player's frame to the container's bounds moved down by
-// the bar's bottom edge times (1 - progress), and the player's alpha, and moves and fades the bar's stand-in.
-//
-// The morph rides on that progress, after Spotify's own, so taps, drags and cancelled drags follow:
-//   the sheet   a rounded rect from the card's frame and radius to the screen's, filled with the
-//               field's colour, under the player, showing at once;
-//   the player  masked to the sheet, its content scaled and moved so its top left is the sheet's
-//               (sublayerTransform, and the frame's top moved to the sheet's; Spotify's gesture code
-//               reads back only the frame's height), its own background colour lifted off meanwhile
-//               (a sublayerTransform does not move it), and faded in over the first part of the growth;
-//   the bar     Spotify's stand-in riding the sheet's top edge, gone by a quarter of the way;
-//   the cover   a copy flown from the card's artwork to the player's cover, moved within the sheet,
-//               the player's own cover and shadow hidden meanwhile.
-// All of it is taken down in -destroyTransitioningContext, which Spotify calls from -animationEnded:.
-//
-// Skipped on a regular width (Spotify's iPad branch), with Reduce Motion on, or while the bar has no
-// card (hidden, not styled yet): Spotify's own transition then runs untouched.
+// Spotify 9.1.78 ran the open and the close through SPTBarOverlayPresentationTransition and set
+// -setProgress: on every frame. 9.2.8 no longer has that class, -setProgress: or
+// -destroyTransitioningContext in any ObjC image, and the compact overlay's Swift animator has no
+// progress hook, so the morph has no hook point and is left dormant here rather than hooked in vain.
+// Everything below the comment is kept for the day Spotify exposes one again.
 #import "Core/SGCore.h"
 #import "Redesigned/Kit/SGRKit.h"
 #import "Redesigned/NowPlayingBar/NowPlayingBar.h"
@@ -221,7 +206,7 @@ static CGFloat screenRadius(void) {
 
 static char kMorphKey;
 
-static SGRPlayerMorph *morphFor(SPTBarOverlayPresentationTransition *transition, BOOL create) {
+static __attribute__((unused)) SGRPlayerMorph *morphFor(SPTBarOverlayPresentationTransition *transition, BOOL create) {
     SGRPlayerMorph *morph = objc_getAssociatedObject(transition, &kMorphKey);
     if (morph || !create || SGRReduceMotion()) return morph;
     id<UIViewControllerContextTransitioning> context = [transition transitioningContext];
@@ -231,26 +216,4 @@ static SGRPlayerMorph *morphFor(SPTBarOverlayPresentationTransition *transition,
     morph = [[SGRPlayerMorph alloc] initWithContainer:container overlay:overlay bar:[transition barSnapshotView] barRest:[transition barFrame]];
     if (morph) objc_setAssociatedObject(transition, &kMorphKey, morph, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
     return morph;
-}
-
-%hook SPTBarOverlayPresentationTransition
-- (void)setProgress:(double)progress {
-    %orig;
-    [morphFor(self, YES) apply:[self progress]];
-}
-
-- (void)destroyTransitioningContext {
-    SGRPlayerMorph *morph = morphFor(self, NO);
-    if (morph) {
-        [morph tearDown];
-        objc_setAssociatedObject(self, &kMorphKey, nil, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
-    }
-    %orig;
-}
-%end
-
-%ctor {
-    if (!SGRedesignedUI()) return;
-    %init;
-    SGRequireClasses(@[@"SPTBarOverlayPresentationTransition"]);
 }

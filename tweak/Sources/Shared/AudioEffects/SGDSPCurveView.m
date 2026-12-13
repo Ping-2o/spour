@@ -437,6 +437,7 @@ static NSString *signedNumber(double value, int decimals) {
     SGDSPSetGains(_key, _gains);
     [self redrawAnimated:animated];
     [self refreshBar];
+    if (self.changed) self.changed();
 }
 
 - (void)resetTapped {
@@ -486,6 +487,7 @@ static NSString *signedNumber(double value, int decimals) {
     _gains[(NSUInteger)band] = @(value);
     SGDSPSetGains(_key, _gains);
     [self redrawAnimated:NO];
+    if (self.changed) self.changed();
 }
 
 - (void)showBubbleFor:(NSInteger)band {

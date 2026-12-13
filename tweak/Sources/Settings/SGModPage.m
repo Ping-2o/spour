@@ -2,6 +2,9 @@
 #import "SGModPage.h"
 #import "SGPageStyle.h"
 #import "SGGlowSwitch.h"
+#import "SGInfoUI.h"
+#import "SGCellShell.h"
+#import "SGShellBits.h"
 #import "Core/SGCore.h"
 
 NSString *const SGRestartNote = @"Changes apply after you restart Spotify.";
@@ -288,23 +291,8 @@ static UIFont *tabular(UIFont *font) {
 }
 
 // A step at a time for VoiceOver, or a twentieth of the range where the steps are too fine to swipe through.
-@interface SGModSlider : UISlider
-@property (nonatomic) float spokenStep;
-@end
-
-@implementation SGModSlider
-
-- (void)accessibilityIncrement {
-    self.value += self.spokenStep;
-    [self sendActionsForControlEvents:UIControlEventValueChanged];
-}
-
-- (void)accessibilityDecrement {
-    self.value -= self.spokenStep;
-    [self sendActionsForControlEvents:UIControlEventValueChanged];
-}
-
-@end
+// SGNeutralSlider (SGShellBits) is this slider with the neutral mark, so a row with a neutral point
+// gets the mark and a tick of feedback for free.
 
 // The Audio effects page's slider row (Shared/AudioEffects/AudioEffectsPage.m), for any page: the title and the
 // value over a slider in the accent colour, a subtitle between them when there is one, each step stored
@@ -317,7 +305,7 @@ static UIFont *tabular(UIFont *font) {
 @implementation SGModSliderCell {
     SGModRow *_row;
     UILabel *_title, *_subtitle, *_value;
-    SGModSlider *_slider;
+    SGNeutralSlider *_slider;
     double _shown;
     BOOL _detents;   // few enough steps that the thumb jumps between them as it is dragged
 }
@@ -341,7 +329,7 @@ static const CGFloat kSliderTop = 12, kSliderLine = 18, kSliderSubtitle = 14, kS
     _value.textColor = SGGrey();
     _value.textAlignment = NSTextAlignmentRight;
     _value.isAccessibilityElement = NO;
-    _slider = [SGModSlider new];
+    _slider = [SGNeutralSlider new];
     _slider.maximumTrackTintColor = [UIColor colorWithWhite:1 alpha:0.16];
     [_slider addTarget:self action:@selector(moved) forControlEvents:UIControlEventValueChanged];
     [_slider addTarget:self action:@selector(released) forControlEvents:UIControlEventTouchUpInside | UIControlEventTouchUpOutside | UIControlEventTouchCancel];
@@ -365,6 +353,10 @@ static const CGFloat kSliderTop = 12, kSliderLine = 18, kSliderSubtitle = 14, kS
     _slider.spokenStep = (float)(count > 0 && count <= 40 ? row.step : snapped(row, row.minimum + (row.maximum - row.minimum) / 20) - row.minimum);
     _shown = snapped(row, row.number());
     _slider.value = (float)_shown;
+    if (row.hasNeutral) {
+        _slider.neutral = row.neutral;
+        [_slider showNeutral];
+    }
     _slider.accessibilityLabel = row.title;
     _slider.accessibilityHint = row.subtitle;
     [self showValue];
@@ -448,6 +440,7 @@ static void showProgress(UITableViewCell *cell, SGModRow *row, BOOL animated) {
     NSTimer *_ticker;
     BOOL _live;
     NSSet<NSNotificationName> *_refreshOn;
+    SGPopoverDelegate *_infoDelegate;   // the ⓘ popover's delegate is weak
 }
 
 - (instancetype)initWithTitle:(NSString *)title intro:(NSString *)intro sections:(NSArray<SGModSection *> *)sections footer:(NSString *)footer {
@@ -466,6 +459,10 @@ static void showProgress(UITableViewCell *cell, SGModRow *row, BOOL animated) {
     }
     _refreshOn = refreshOn;
     return self;
+}
+
+- (NSArray<SGModSection *> *)sections {
+    return _sections;
 }
 
 - (NSArray<NSArray<SGModRow *> *> *)rowsToShow {
@@ -510,6 +507,33 @@ static void showProgress(UITableViewCell *cell, SGModRow *row, BOOL animated) {
         if (done) done();
     }];
     return YES;
+}
+
+// A small PLUS capsule, and a helper that sets it beside another accessory.
+static UIView *plusBadge(void) {
+    UILabel *label = [UILabel new];
+    label.text = @"PLUS";
+    label.font = [UIFont systemFontOfSize:9 weight:UIFontWeightHeavy];
+    label.textColor = UIColor.blackColor;
+    label.textAlignment = NSTextAlignmentCenter;
+    label.backgroundColor = SGGreen();
+    label.layer.cornerRadius = 7;
+    label.clipsToBounds = YES;
+    [label sizeToFit];
+    label.frame = CGRectMake(0, 0, label.bounds.size.width + 10, 14);
+    return label;
+}
+
+static UIView *accessoryWithBadge(UIView *main, UIView *badge) {
+    if (!main) return badge;
+    [main sizeToFit];
+    CGFloat height = MAX(main.bounds.size.height, badge.bounds.size.height);
+    UIView *box = [[UIView alloc] initWithFrame:CGRectMake(0, 0, main.bounds.size.width + 8 + badge.bounds.size.width, height)];
+    main.frame = CGRectMake(0, (height - main.bounds.size.height) / 2, main.bounds.size.width, main.bounds.size.height);
+    badge.frame = CGRectMake(CGRectGetMaxX(main.frame) + 8, (height - badge.bounds.size.height) / 2, badge.bounds.size.width, badge.bounds.size.height);
+    [box addSubview:main];
+    [box addSubview:badge];
+    return box;
 }
 
 // The row a switch or an ⓘ belongs to, by the cell it sits in: rows coming and going move the rows under
@@ -623,7 +647,9 @@ static void showProgress(UITableViewCell *cell, SGModRow *row, BOOL animated) {
         [cell showRow:row];
         return cell;
     }
-    UITableViewCell *cell = SGDequeueCell(table, @"row");
+    UITableViewCell *cell = row.symbol
+        ? ([table dequeueReusableCellWithIdentifier:@"overflow"] ?: [[SGModOverflowCell alloc] initWithStyle:UITableViewCellStyleDefault reuseIdentifier:@"overflow"])
+        : SGDequeueCell(table, @"row");
     SGFillCell(cell, row.title, row.subtitle, row.color, row.symbol);
     UIListContentConfiguration *content = (UIListContentConfiguration *)cell.contentConfiguration;
     if (row.color) content.secondaryTextProperties.color = row.color;
@@ -672,17 +698,40 @@ static void showProgress(UITableViewCell *cell, SGModRow *row, BOOL animated) {
     } else if (row.action) {
         cell.selectionStyle = UITableViewCellSelectionStyleDefault;
     }
+    // A locked Plus row shows a lock where its switch would be, and is still tappable so it can say
+    // why; an open Plus row keeps its own accessory with the PLUS capsule beside it.
+    if (row.plusLocked) {
+        cell.accessoryView = SGSymbolView(@"lock.fill", 14, UIImageSymbolWeightSemibold, 20);
+        cell.selectionStyle = UITableViewCellSelectionStyleDefault;
+    } else if (row.plus) {
+        cell.accessoryView = accessoryWithBadge(cell.accessoryView, plusBadge());
+    }
     return cell;
 }
 
 - (void)tableView:(UITableView *)table didSelectRowAtIndexPath:(NSIndexPath *)path {
     SGModRow *row = [self rowAt:path];
+    if (row.plusLocked) {
+        [table deselectRowAtIndexPath:path animated:YES];
+        [self explainPlus:row];
+        return;
+    }
     if (flagRowLocked(row)) {
         [table deselectRowAtIndexPath:path animated:YES];
         [self explainLock];
         return;
     }
-    if (row.page) [self.navigationController pushViewController:row.page() animated:YES];
+    if (row.page) {
+        UIViewController *page = row.page();
+        if (row.sheet) {
+            UINavigationController *nav = [[UINavigationController alloc] initWithRootViewController:page];
+            nav.modalPresentationStyle = UIModalPresentationPageSheet;
+            nav.overrideUserInterfaceStyle = UIUserInterfaceStyleDark;
+            [self presentViewController:nav animated:YES completion:nil];
+        } else {
+            [self.navigationController pushViewController:page animated:YES];
+        }
+    }
     if (!row.action) return;
     row.action();
     [table deselectRowAtIndexPath:path animated:YES];
@@ -711,9 +760,28 @@ static void showProgress(UITableViewCell *cell, SGModRow *row, BOOL animated) {
     NSIndexPath *path = [self pathOf:button];
     if (!path) return;
     SGModRow *row = [self rowAt:path];
-    UIAlertController *alert = [UIAlertController alertControllerWithTitle:row.title message:row.info preferredStyle:UIAlertControllerStyleAlert];
-    [alert addAction:[UIAlertAction actionWithTitle:@"OK" style:UIAlertActionStyleCancel handler:nil]];
-    [self presentViewController:alert animated:YES completion:nil];
+    UIViewController *popover;
+    if (row.infoChoices.count) {
+        NSMutableArray<SGInfoChoice *> *choices = [NSMutableArray array];
+        for (NSString *caption in row.infoChoices) [choices addObject:[[SGInfoChoice alloc] initWithCaption:caption]];
+        __weak SGModRow *weakRow = row;
+        SGInfoChoicesView *choicesView = [[SGInfoChoicesView alloc] initWithChoices:choices pick:^(NSInteger index) {
+            if (weakRow.infoChoiceChosen) weakRow.infoChoiceChosen(index);
+        }];
+        [choicesView setSelectedIndex:row.infoChoicePicked ? row.infoChoicePicked() : 0 animated:NO];
+        UIView *content = [[UIView alloc] initWithFrame:CGRectMake(0, 0, 260, choicesView.intrinsicContentSize.height)];
+        [content addSubview:choicesView];
+        choicesView.frame = content.bounds;
+        popover = [[SGInfoPopover alloc] initWithContent:content];
+    } else {
+        popover = [[SGTextPopover alloc] initWithTitle:row.title text:row.info ?: @""];
+    }
+    popover.popoverPresentationController.sourceView = button;
+    popover.popoverPresentationController.sourceRect = button.bounds;
+    SGPopoverDelegate *delegate = [SGPopoverDelegate new];
+    popover.popoverPresentationController.delegate = delegate;
+    _infoDelegate = delegate;
+    [self presentViewController:popover animated:YES completion:nil];
 }
 
 // A UISwitch or an SGGlowSwitch, both answering isOn.
@@ -722,6 +790,7 @@ static void showProgress(UITableViewCell *cell, SGModRow *row, BOOL animated) {
     NSIndexPath *path = [self pathOf:toggle];
     if (!path) return;
     SGModRow *row = [self rowAt:path];
+    if (row.plusLocked) return;
     if (row.flag) SGSetFlagOverride(row.key, on ? @(!row.forceOff) : nil);
     else SGSetEnabled(row.key, on);
     if (row.changed) row.changed(on);
@@ -736,9 +805,18 @@ static void showProgress(UITableViewCell *cell, SGModRow *row, BOOL animated) {
     if (on && row.warning) [self warn:row];
 }
 
-// A locked row will not move, and nothing on it says why.
-- (void)explainLock {
+// Plus rows say what they are before they say no.
+- (void)explainPlus:(SGModRow *)row {
     UIAlertController *alert = [UIAlertController
+        alertControllerWithTitle:@"Plus feature"
+                         message:row.subtitle ?: @"This setting is part of Plus."
+                  preferredStyle:UIAlertControllerStyleAlert];
+    [alert addAction:[UIAlertAction actionWithTitle:@"OK" style:UIAlertActionStyleCancel handler:nil]];
+    [self presentViewController:alert animated:YES completion:nil];
+}
+
+// A locked row will not move, and nothing on it says why.
+- (void)explainLock {    UIAlertController *alert = [UIAlertController
         alertControllerWithTitle:@"Overridden by another setting"
                          message:@"Another switch is forcing this flag, so the row shows what it forces instead of taking a value of its own."
                   preferredStyle:UIAlertControllerStyleAlert];

@@ -17,15 +17,27 @@
 #import "Settings/SGPage.h"
 #import "Settings/SGPageStyle.h"
 #import "Settings/SGModPage.h"
+#import "Settings/SGShellBits.h"
 #import "Native/Home/Home.h"
+#import "Redesigned/Home/Home.h"
 #import "Shared/AdBlock/AdBlock.h"
 #import "Redesigned/Album/Album.h"
+#import "Redesigned/Artist/Artist.h"
+#import "Redesigned/Playlist/Playlist.h"
+#import "Redesigned/Playlist/Podcast.h"
 #import "Redesigned/Lyrics/Sing.h"
+#import "Redesigned/Search/Search.h"
 #import "Shared/Sing/SGSingModel.h"
 #import "Shared/Flags/Flags.h"
 #import "Shared/AudioEffects/AudioEffectsPage.h"
+#import "Shared/LocalFiles/LocalFiles.h"
+#import "Shared/Language/SGLanguage.h"
+#import "Shared/Stats/SGStatsPageController.h"
 #import "Shared/LiveActivity/LiveActivity.h"
+#import "Shared/Shortcuts/Shortcuts.h"
 #import "App/About/About.h"
+#import "App/AutoMix/SGAMXSettingsPage.h"
+#import "Shared/Search/SGSearch.h"
 #import "Pages.h"
 
 static const CGFloat kRowHeight = 56;
@@ -43,6 +55,8 @@ static SGModRow *pageRow(NSString *title, NSString *symbol, UIViewController *(^
     UIView *_masthead;
     UILabel *_mastheadTitle, *_mastheadByline, *_compactTitle;
     BOOL _compactTitleVisible;
+    SGLinkFooter *_linkFooter;
+    CGSize _linkFooterSize;
 }
 
 - (instancetype)initWithSections:(NSArray<SGModSection *> *)sections {
@@ -77,6 +91,9 @@ static SGModRow *pageRow(NSString *title, NSString *symbol, UIViewController *(^
     _compactTitle.isAccessibilityElement = YES;
     _compactTitle.accessibilityElementsHidden = YES;
     self.navigationItem.titleView = _compactTitle;
+
+    _linkFooter = [[SGLinkFooter alloc] initWithURL:SGRepoURL text:@"Spour is open source. Tap to see it on GitHub."];
+    self.tableView.tableFooterView = _linkFooter;
 }
 
 - (void)viewDidLayoutSubviews {
@@ -91,6 +108,14 @@ static SGModRow *pageRow(NSString *title, NSString *symbol, UIViewController *(^
         _mastheadByline.textColor = UIColor.whiteColor;
         _mastheadTitle.frame = CGRectMake(16, 24, MAX(0, width - 32), 48);
         _mastheadByline.frame = CGRectMake(16, 72, MAX(0, width - 32), 24);
+    }
+    if (_linkFooter) {
+        CGSize size = CGSizeMake(width, [(_linkFooter) sizeThatFits:CGSizeMake(width, CGFLOAT_MAX)].height);
+        if (!CGSizeEqualToSize(size, _linkFooterSize)) {
+            _linkFooterSize = size;
+            _linkFooter.frame = CGRectMake(0, 0, size.width, size.height);
+            self.tableView.tableFooterView = _linkFooter;
+        }
     }
     [self updateCompactTitleForScrollView:self.tableView];
 }
@@ -139,12 +164,15 @@ static UIViewController *modSettingsPage(void) {
     // The audio effects work on the sound, so both looks have them, with what they are doing beside the chevron.
     SGModRow *audioEffects = pageRow(@"Audio effects", @"slider.vertical.3", ^UIViewController *{ return SGDSPSettingsPage(); });
     audioEffects.value = ^NSString *{ return SGDSPSummary(); };
-    // Home & Library holds only the native look's switches, and Albums only the redesign's; the Live
-    // Activity works under both, and only where ActivityKit's card does.
+    // Home & Library holds only the native look's switches, and Home and Albums only the redesign's;
+    // the Live Activity works under both, and only where ActivityKit's card does.
     NSMutableArray<SGModRow *> *parts = [NSMutableArray arrayWithArray:@[
         pageRow(@"Navbar", @"dock.rectangle", ^UIViewController *{ return SGNavbarPage(); }),
         pageRow(@"Player", @"play.circle", ^UIViewController *{ return SGPlayerSettingsPage(); }),
+        pageRow(@"AutoMix", @"waveform.path.ecg", ^UIViewController *{ return SGAMXSettingsPage(); }),
         pageRow(@"Lyrics", @"quote.bubble", ^UIViewController *{ return SGLyricsSettingsPage(); }),
+        pageRow(@"Ambient sounds", @"waveform", ^UIViewController *{ return SGAmbientSettingsPage(); }),
+        pageRow(@"Listening stats", @"chart.bar.xaxis", ^UIViewController *{ return SGStatsPage(); }),
         audioEffects,
     ]];
     if (@available(iOS 17.0, *)) {
@@ -152,8 +180,27 @@ static UIViewController *modSettingsPage(void) {
         liveActivity.value = ^NSString *{ return SGLiveActivitySummary(); };
         [parts addObject:liveActivity];
     }
+    // The keyboard's commands are the app's own, so both looks answer them.
+    SGModRow *keyboard = pageRow(@"Keyboard", @"keyboard", ^UIViewController *{ return SGKeyboardSettingsPage(); });
+    keyboard.value = ^NSString *{ return SGKeyboardShortcutsSummary(); };
+    [parts addObject:keyboard];
     if (SGRedesignedUIStored()) [parts addObject:pageRow(@"Albums", @"square.stack", ^UIViewController *{ return SGRAlbumSettingsPage(); })];
+    if (SGRedesignedUIStored()) [parts addObject:pageRow(@"Playlists", @"music.note.list", ^UIViewController *{ return SGRPlaylistSettingsPage(); })];
+    if (SGRedesignedUIStored()) [parts addObject:pageRow(@"Podcasts", @"mic", ^UIViewController *{ return SGRPodcastSettingsPage(); })];
     else [parts addObject:pageRow(@"Home & Library", @"house", ^UIViewController *{ return SGHomeSettingsPage(); })];
+    if (SGRedesignedUIStored()) [parts addObject:pageRow(@"Artists", @"person.crop.circle", ^UIViewController *{ return SGRArtistSettingsPage(); })];
+    if (SGRedesignedUIStored()) [parts addObject:pageRow(@"Home", @"house", ^UIViewController *{ return SGRHomeSettingsPage(); })];
+    if (SGRedesignedUIStored()) [parts addObject:pageRow(@"Search", @"magnifyingglass", ^UIViewController *{ return SGRSearchSettingsPage(); })];
+    if (SGRedesignedUIStored()) [parts addObject:pageRow(@"Covers & looks", @"rectangle.on.rectangle", ^UIViewController *{ return SGRCoversLooksSettingsPage(); })];
+    // Local files is Shared: its page and its switches answer under either look.
+    [parts addObject:pageRow(@"Local files", @"music.note.list", ^UIViewController *{ return SGLocalFilesSettingsPage(); })];
+    // The language is the mod's own text under either look, so it sits with Local files in both.
+    [parts addObject:pageRow(SGLocalized(@"language.settings.title"), @"globe", ^UIViewController *{ return SGLanguageSettingsPage(); })];
+    // Updates and the bug report are Shared too: their pages say what the service does, and the
+    // build here has none.
+    [parts addObject:pageRow(@"Updates", @"arrow.down.circle", ^UIViewController *{ return SGUpdatePage(); })];
+    [parts addObject:pageRow(@"Report a problem", @"exclamationmark.bubble", ^UIViewController *{ return SGBugReportPageForShake(); })];
+    [parts addObject:pageRow(@"Your reports", @"tray.full", ^UIViewController *{ return SGSentReportsViewController(); })];
     [sections addObject:SGAppearanceSection()];
     // Sing's microphone is the redesigned player's, so Karaoke is the redesign's; its row follows a download.
     if (SGRedesignedUIStored()) {
@@ -162,6 +209,10 @@ static UIViewController *modSettingsPage(void) {
         karaoke.refreshOn = SGSingModelDidChangeNotification;
         [sections addObject:SGSection(nil, @[karaoke])];
     }
+    // The search indexes what the page has built so far, without its own row: a section holds a copy
+    // of the rows, so adding the row to `parts` afterwards does not put it in the search.
+    NSArray<SGModSection *> *searchable = [[sections arrayByAddingObject:SGSection(nil, parts)] copy];
+    [parts addObject:pageRow(@"Find a setting", @"magnifyingglass", ^UIViewController *{ return [[SGSearchRoot alloc] initWithTitle:@"Find a setting" sections:searchable]; })];
     [sections addObjectsFromArray:@[
         SGSection(nil, parts),
         SGSection(nil, @[
@@ -392,4 +443,5 @@ static void updatePlanBadge(UIView *root) {
     SGRequireClasses(@[@"_TtC21Settings_PlatformImpl26SettingsListViewController", @"_TtC23SideDrawer_ListPageImpl18ListViewController"]);
     SGRegisterPages();
     SGCheckSigningOnce();
+    SGBugStart();
 }

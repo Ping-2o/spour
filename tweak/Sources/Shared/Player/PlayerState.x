@@ -1,4 +1,5 @@
 // PlayerState.h names the hooks and why they are the ones.
+#import <os/lock.h>
 #import "Core/SGCore.h"
 #import "PlayerState.h"
 
@@ -9,19 +10,36 @@ NSString *SGURIString(id uri) {
 }
 
 static NSHashTable<id<SGPlayerStateObserver>> *sg_stateObservers;
+// Guards sg_stateObservers: observers are added from several threads while the main thread reads
+// them, and NSHashTable is not thread-safe.
+static os_unfair_lock sg_stateObserversLock = OS_UNFAIR_LOCK_INIT;
 static SPTPlayerState *sg_playerState;
 static NSString *sg_stateKey;
 // Set once the now playing platform has reported; the mod's own observer on the player stands down.
 static BOOL sg_platformReported = NO;
+// The first player the app adds an observer to, held weakly: the commands the mod sends go through it.
+static __weak id sg_player;
+
+// Made once, so two threads racing the first add cannot each make a table and lose one set.
+static NSHashTable<id<SGPlayerStateObserver>> *stateObservers(void) {
+    static dispatch_once_t once;
+    dispatch_once(&once, ^{ sg_stateObservers = [NSHashTable weakObjectsHashTable]; });
+    return sg_stateObservers;
+}
 
 void SGAddPlayerStateObserver(id<SGPlayerStateObserver> observer) {
     if (!observer) return;
-    if (!sg_stateObservers) sg_stateObservers = [NSHashTable weakObjectsHashTable];
-    [sg_stateObservers addObject:observer];
+    os_unfair_lock_lock(&sg_stateObserversLock);
+    [stateObservers() addObject:observer];
+    os_unfair_lock_unlock(&sg_stateObserversLock);
 }
 
 SPTPlayerState *SGPlayerState(void) {
     return sg_playerState;
+}
+
+id<SPTPlayer> SGPlayer(void) {
+    return sg_player;
 }
 
 // What an observer is told about; the state object itself is new with every position report.
@@ -37,7 +55,12 @@ static void publish(SPTPlayerState *state) {
     NSString *key = keyOf(state);
     if ([key isEqualToString:sg_stateKey]) return;
     sg_stateKey = key;
-    for (id<SGPlayerStateObserver> observer in sg_stateObservers.allObjects) [observer playerStateDidChange:state];
+    // A snapshot, taken under the lock, then handed out on the main thread: an observer added
+    // meanwhile is either in it or told the next time, never lost mid-enumeration.
+    os_unfair_lock_lock(&sg_stateObserversLock);
+    NSArray *observers = stateObservers().allObjects;
+    os_unfair_lock_unlock(&sg_stateObserversLock);
+    for (id<SGPlayerStateObserver> observer in observers) [observer playerStateDidChange:state];
 }
 
 static void report(id state, BOOL platform) {
@@ -82,6 +105,7 @@ static SGPlayerObserver *sg_ownObserver;
     static dispatch_once_t once;
     dispatch_once(&once, ^{
         dispatch_async(dispatch_get_main_queue(), ^{
+            sg_player = player;
             sg_ownObserver = [SGPlayerObserver new];
             [(id<SPTPlayer>)player addPlayerObserver:sg_ownObserver];
             id state = [player respondsToSelector:@selector(state)] ? [(id<SPTPlayer>)player state] : nil;

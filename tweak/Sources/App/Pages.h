@@ -11,5 +11,10 @@ extern NSString *const SGRedesignedUIInfo;
 
 SGModSection *SGAppearanceSection(void);   // the Appearance card at the top of Mod Settings
 UIViewController *SGPlayerSettingsPage(void);
+UIViewController *SGAmbientSettingsPage(void);   // the ambient switches, downloads and the mixer
 UIViewController *SGLyricsSettingsPage(void);  // its sources in either look, and the redesign's display
 UIViewController *SGNavbarPage(void);       // the tab editor of whichever look is stored
+// The mod's own text in the language picked (Shared/Language), and the page that picks it.
+UIViewController *SGLanguageSettingsPage(void);
+// The redesign's cover and look settings (Redesigned/Kit/SGRCoverKit.h, SGRLookKit.h).
+UIViewController *SGRCoversLooksSettingsPage(void);

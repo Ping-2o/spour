@@ -20,6 +20,7 @@
 // engine's render side. Spotify starts its output on a thread of its own. The effects are set on the queue;
 // SGDSPApply and the curves are main thread; SGDSPStatus and SGDSPError any thread.
 #import <AudioToolbox/AudioToolbox.h>
+#import <AVFoundation/AVFoundation.h>
 #import <os/lock.h>
 #import <stdatomic.h>
 #import "Core/SGCore.h"
@@ -27,6 +28,7 @@
 #import "AudioEffects.h"
 #import "AudioEffectsApply.h"
 #import "SGDSPEngine.h"
+#import "SGDSPPresets.h"
 
 // A burst of changes to a setting is gathered this long before it applies.
 static const double kApplyAfter = 0.03;
@@ -304,9 +306,11 @@ static NSData *textFile(NSString *path) {
 static void applyOutput(SGDSPEngine *engine) {
     double gain = SGDSPNumber(SGKeyDSPPostGain), threshold = SGDSPNumber(SGKeyDSPLimiterThreshold), release = SGDSPNumber(SGKeyDSPLimiterRelease);
     SGDSPEngineSetOutput(engine, gain, threshold, release);
+    double balance = SGDSPNumber(SGKeyDSPBalance);
+    SGDSPEngineSetBalance(engine, balance);
     // Set again on every start of Spotify's output; logged when it changed.
     static NSString *logged;
-    NSString *text = [NSString stringWithFormat:@"dsp: output gain %+.1f dB, limiter at %.1f dB releasing in %.1f ms", gain, threshold, release];
+    NSString *text = [NSString stringWithFormat:@"dsp: output gain %+.1f dB, limiter at %.1f dB releasing in %.1f ms, balance %+.2f", gain, threshold, release, balance];
     if (![text isEqualToString:logged]) SGLog(@"%@", text);
     logged = text;
 }
@@ -558,5 +562,10 @@ void SGDSPCompanderResponse(NSArray<NSNumber *> *gains, NSInteger count, double 
 %ctor {
     static const SGAudioProcessor processor = {prepareOutput, rendered};
     if (!SGAudioPipelineRegister(SGAudioStageEffects, &processor)) return;
+    // AirPods in or out: an output with a preset plays with it, the others with the effects as set.
+    [NSNotificationCenter.defaultCenter addObserverForName:AVAudioSessionRouteChangeNotification object:AVAudioSession.sharedInstance
+                                                    queue:NSOperationQueue.mainQueue usingBlock:^(NSNotification *note) {
+        SGDSPFollowOutput();
+    }];
     SGLog(@"dsp: listening for Spotify's output unit (%@)", SGDSPSwitch(SGKeyDSP) ? @"on" : @"off");
 }

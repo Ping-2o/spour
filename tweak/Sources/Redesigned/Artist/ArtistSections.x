@@ -4,14 +4,20 @@
 // its Show all, Featuring, Release Countdown, Music videos, Watch more from…, About, Artist playlists, Fans
 // also like, Appears on. Every section is three Element_List cells in a row -- a 16pt spacer, a heading
 // (Components.UI.SectionHeadingHome) and what the section holds -- and every kind of content carries an
-// identifier of its own, in any language: Components.UI.RetrievalRowElementUI (tracks), PinnedItemUI (the
-// pick), HomeCard (a carousel), UpcomingReleaseRow, CreatorBiographyCard (About),
-// Components.UI.MusicVideoShelfHeader and WatchFeedCarouselEntryPointElement (videos).
+// identifier of its own, in any language: Components.UI.RetrievalRowElementUI (tracks), PinnedItemUI or
+// element-Pinned_Item- (the pick), HomeCard (a carousel), UpcomingReleaseRow or element-Upcoming_Release-
+// (the countdown), CreatorBiographyCard or element-Creator-Biography- (About), Components.MusicVideoShelfHeader,
+// WatchFeedCarouselEntryPointElement, element-Music_Videos- or element-Unmapped_Music_Videos- (videos),
+// element-Album_Release- (a release), element-Liked_Songs- (the liked row) -- the element- ones are
+// CreatorPageImpl's, read from Spotify 9.2.8's own strings.
 //
 // So the rule is by kind, never by the heading's words, which are the app's language: a video shelf reports
 // no height, and so do the heading and the spacer in the two cells before it. They were sized before it, so
 // the list is asked to lay out again once they are known. Every carousel is the same kind whatever it holds,
 // so the carousels all stay; merch has a tab of its own, which ArtistField.x takes away.
+//
+// Which kinds are dropped is the Artists page's to say (droppedKind): the videos unless asked for, the
+// pick, the countdown and About only when asked away.
 //
 // A dropped cell is 0 tall but what it holds keeps the height it measured at, hidden and cut off by the
 // cell: content squeezed to 0 breaks Spotify's required constraints on every pass (Album/AlbumSections.x).
@@ -26,7 +32,32 @@ typedef NS_ENUM(NSInteger, SGRArtistCell) {
     SGRArtistCellSpacer,
     SGRArtistCellHeading,
     SGRArtistCellVideos,
+    SGRArtistCellPick,
+    SGRArtistCellCountdown,
+    SGRArtistCellAbout,
 };
+
+// Whether the redesign drops this kind of section, from the Artists page's switches. The videos are
+// dropped unless asked for; the rest stay unless asked away.
+static BOOL droppedKind(SGRArtistCell kind) {
+    switch (kind) {
+        case SGRArtistCellVideos: return SGFlag(SGRKeyArtistHideVideos, YES);
+        case SGRArtistCellPick: return SGFlag(SGRKeyArtistHidePick, NO);
+        case SGRArtistCellCountdown: return SGFlag(SGRKeyArtistHideCountdown, NO);
+        case SGRArtistCellAbout: return SGFlag(SGRKeyArtistHideAbout, NO);
+        default: return NO;
+    }
+}
+
+static NSString *nameOf(SGRArtistCell kind) {
+    switch (kind) {
+        case SGRArtistCellVideos: return @"the videos";
+        case SGRArtistCellPick: return @"the artist pick";
+        case SGRArtistCellCountdown: return @"the release countdown";
+        case SGRArtistCellAbout: return @"About";
+        default: return @"a section";
+    }
+}
 
 static SGRArtistCell kindOf(UIView *content, CGFloat height) {
     __block SGRArtistCell kind = SGRArtistCellOther;
@@ -35,7 +66,12 @@ static SGRArtistCell kindOf(UIView *content, CGFloat height) {
         if (kind != SGRArtistCellOther || !identifier.length) return;
         if ([identifier isEqualToString:@"Components.UI.MusicVideoShelfHeader"] ||
             [identifier isEqualToString:@"Music-Videos.Video-Card-Carousel"] ||
-            [identifier isEqualToString:@"WatchFeedCarouselEntryPointElement"]) kind = SGRArtistCellVideos;
+            [identifier isEqualToString:@"WatchFeedCarouselEntryPointElement"] ||
+            [identifier hasPrefix:@"element-Music_Videos-"] ||
+            [identifier hasPrefix:@"element-Unmapped_Music_Videos-"]) kind = SGRArtistCellVideos;
+        else if ([identifier hasPrefix:@"PinnedItemUI"] || [identifier hasPrefix:@"element-Pinned_Item-"]) kind = SGRArtistCellPick;
+        else if ([identifier hasPrefix:@"UpcomingReleaseRow"] || [identifier hasPrefix:@"element-Upcoming_Release-"]) kind = SGRArtistCellCountdown;
+        else if ([identifier hasPrefix:@"CreatorBiographyCard"] || [identifier hasPrefix:@"element-Creator-Biography-"]) kind = SGRArtistCellAbout;
         else if ([identifier isEqualToString:@"Components.UI.SectionHeadingHome"]) kind = SGRArtistCellHeading;
     });
     if (kind == SGRArtistCellOther && height <= 16.5 && content.subviews.count <= 1) {
@@ -144,8 +180,8 @@ static void logOnce(NSString *what) {
     SGRArtistCell kind = kindOf(content, result.size.height);
     kindsOf(list)[path] = @(kind);
 
-    BOOL drop = kind == SGRArtistCellVideos || [droppedOf(list) containsObject:path];
-    if (kind == SGRArtistCellVideos) {
+    BOOL drop = droppedKind(kind) || [droppedOf(list) containsObject:path];
+    if (droppedKind(kind)) {
         [droppedOf(list) addObject:path];
         dropHeadingOf(list, path);
     }
@@ -155,7 +191,7 @@ static void logOnce(NSString *what) {
     }
     settle(cell, MAX(1, result.size.height));
     result.size = CGSizeMake(result.size.width, 0);
-    logOnce(@"the videos dropped from the Music list");
+    logOnce([NSString stringWithFormat:@"%@ dropped from the Music list", nameOf(kind)]);
     return result;
 }
 

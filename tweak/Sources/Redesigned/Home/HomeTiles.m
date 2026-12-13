@@ -15,6 +15,7 @@
 #import "Core/SGCore.h"
 #import "Redesigned/Kit/SGRKit.h"
 #import "Home.h"
+#import "HomeKeys.h"
 
 // How far the cover sits in from the tile's top, bottom and leading edges, and its corners there.
 static const CGFloat kInset = 5, kCoverRadius = 4;
@@ -32,6 +33,26 @@ static UIColor *untinted(void) {
     static UIColor *color;
     if (!color) color = SGRElevated(UIColor.blackColor);
     return color;
+}
+
+// On glass the tile is a blur with its cover's colour washed over it, faint enough to stay a material;
+// off it is the solid surface.
+static BOOL glassShortcuts(void) {
+    return SGFlag(SGRHomeGlassShortcuts, NO);
+}
+
+static UIColor *surfaceColor(UIColor *color) {
+    return glassShortcuts() ? [color colorWithAlphaComponent:0.38] : color;
+}
+
+static void setSurfaceColor(UIView *surface, UIColor *color) {
+    if ([surface isKindOfClass:UIVisualEffectView.class]) ((UIVisualEffectView *)surface).contentView.backgroundColor = color;
+    else surface.backgroundColor = color;
+}
+
+static UIColor *surfaceTint(UIView *surface) {
+    if ([surface isKindOfClass:UIVisualEffectView.class]) return ((UIVisualEffectView *)surface).contentView.backgroundColor;
+    return surface.backgroundColor;
 }
 
 @interface SGRTileParts : NSObject
@@ -56,12 +77,26 @@ static SGRTileParts *partsOf(UIView *tile) {
 }
 
 static UIView *surfaceIn(UIView *tile, UIView *fill) {
+    BOOL glass = glassShortcuts();
     UIView *surface = objc_getAssociatedObject(tile, &kSurfaceKey);
+    // The switch is read at launch, but a tile built before the first read is not left on the other surface.
+    if (surface && glass != [surface isKindOfClass:UIVisualEffectView.class]) {
+        [surface removeFromSuperview];
+        surface = nil;
+        objc_setAssociatedObject(tile, &kSurfaceKey, nil, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+    }
     if (!surface) {
-        surface = [UIView new];
-        surface.userInteractionEnabled = NO;
-        surface.accessibilityElementsHidden = YES;
-        surface.backgroundColor = untinted();
+        if (glass) {
+            UIVisualEffectView *effect = [[UIVisualEffectView alloc] initWithEffect:[UIBlurEffect effectWithStyle:UIBlurEffectStyleSystemUltraThinMaterialDark]];
+            effect.userInteractionEnabled = NO;
+            effect.accessibilityElementsHidden = YES;
+            surface = effect;
+        } else {
+            surface = [UIView new];
+            surface.userInteractionEnabled = NO;
+            surface.accessibilityElementsHidden = YES;
+        }
+        setSurfaceColor(surface, surfaceColor(untinted()));
         objc_setAssociatedObject(tile, &kSurfaceKey, surface, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
     }
     if (surface.superview != tile) {
@@ -99,13 +134,13 @@ static void inset(UIView *square) {
 }
 
 static void tint(UIView *tile, UIView *surface, UIColor *color, BOOL animated) {
-    color = color ?: untinted();
-    if ([surface.backgroundColor isEqual:color]) return;
+    color = surfaceColor(color ?: untinted());
+    if ([surfaceTint(surface) isEqual:color]) return;
     if (!animated || !tile.window) {
-        surface.backgroundColor = color;
+        setSurfaceColor(surface, color);
         return;
     }
-    SGRAnimate(SGRMotionFade, ^{ surface.backgroundColor = color; }, nil);
+    SGRAnimate(SGRMotionFade, ^{ setSurfaceColor(surface, color); }, nil);
 }
 
 static void refresh(UIView *tile) {

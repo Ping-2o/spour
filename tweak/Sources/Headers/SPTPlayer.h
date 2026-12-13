@@ -12,15 +12,26 @@
 @end
 
 @interface SPTPlayerOptions : NSObject
-@property (nonatomic, readonly) BOOL shufflingContext;
-@property (nonatomic, readonly) BOOL repeatingContext;
-@property (nonatomic, readonly) BOOL repeatingTrack;
+@property (nonatomic) BOOL shufflingContext;
+@property (nonatomic) BOOL repeatingContext;
+@property (nonatomic) BOOL repeatingTrack;
+@end
+
+// What the player refuses right now; a gesture asks before it acts.
+@interface SPTPlayerRestrictions : NSObject
+@property (nonatomic, readonly) BOOL disallowSeeking;
+@property (nonatomic, readonly) BOOL disallowPausing;
+@property (nonatomic, readonly) BOOL disallowResuming;
+@property (nonatomic, readonly) BOOL disallowSkippingToNextTrack;
+@property (nonatomic, readonly) BOOL disallowSkippingToPreviousTrack;
+@property (nonatomic, readonly) BOOL disallowTogglingShuffle;
 @end
 
 @interface SPTPlayerState : NSObject
 @property (nonatomic, readonly) SPTPlayerTrack *track;
 @property (nonatomic, readonly) id contextURI;
 @property (nonatomic, readonly) SPTPlayerOptions *options;
+@property (nonatomic, readonly) SPTPlayerRestrictions *restrictions;
 @property (nonatomic, readonly) BOOL isPaused;
 @property (nonatomic, readonly) BOOL isPlaying;
 @property (nonatomic, readonly) BOOL isLoading;
@@ -37,7 +48,6 @@
 @protocol SPTPlayer <NSObject>
 @property (nonatomic, readonly) SPTPlayerState *state;
 - (void)addPlayerObserver:(id)observer;
-- (void)skipToNextTrack;
 - (void)seekTo:(double)seconds;
 // The commands below take Spotify's options object, nil for the defaults, and return the command's
 // pending result.
