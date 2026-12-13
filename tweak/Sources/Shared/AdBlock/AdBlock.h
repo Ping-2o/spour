@@ -1,11 +1,13 @@
 // EeveeSpotify's layers, ported, at the top of the Premium, ads & privacy page. Three switches, each off until asked for. Hide ads
 // keeps the ad services from starting (AdServices.x), takes ad components out of Home and Search
-// before they render (AdHubs.x, Feeds.m) and answers the requests behind them empty (AdNetwork.x).
+// before they render (AdHubs.x, Feeds.m), answers the requests behind them empty (AdNetwork.x) and
+// cancels the player core's own ad-break fetch, which its private URLSession delegate makes and the
+// other two never see (CoreAdBlock.x).
 // Hide upsells drops the Premium prompts (AdPopups.x, AdServices.x) and forces the flags that show
-// them off (AdBlock.m, through Flags.x). Spoof Premium rewrites the product state and remote
-// config as they arrive (Premium.m), crossfade and automix included (Crossfade.x), and keeps the
-// session alive when the server disagrees (AdNetwork.x). The two Search switches force their flags
-// off (AdBlock.m, through Flags.x).
+// them off (AdBlock.m, through Flags.x). Spoof Premium rewrites the UCS response as it arrives
+// (Premium.m), answers the product state itself whatever put it there (PremiumForce.x) and keeps the
+// session when the server disagrees (SessionProtection.x, AdNetwork.x), crossfade and automix
+// included (Crossfade.x). The two Search switches force their flags off (AdBlock.m, through Flags.x).
 #import <UIKit/UIKit.h>
 
 #define SGKeyHideAds @"spotifyglass.adblock.ads"

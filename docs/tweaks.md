@@ -121,6 +121,11 @@ Shared:
                   shape the key wants (Apple's 3:4 cover needs none) and kept under a 120 MB cap. Checked on
                   the Mac against harness/lockart/
     Navigation/   the page transition fix (PageTransition.x) and opening a spotify: link (Links.x)
+    NoMacMotion.x an iOS app on a Mac has no motion sensors, so every CoreMotion manager (CMMotionManager,
+                   headphone motion, activity, pedometer, altimeter, batched sensors, step counter) answers
+                   unavailable and accepts no updates: CoreMotion's MotionThread otherwise holds a pointer to
+                   a manager its Swift owner tears down during a collection view update and messages freed
+                   memory (PAC fault).
     ConnectDiscovery/  Bonjour resolves local Spotify Connect receivers. When Spotify's own mDNS send
                   fails without the multicast entitlement, a bounded round sends its query by IPv4/IPv6
                   unicast to all resolved receivers and replays validated replies to Spotify's socket.

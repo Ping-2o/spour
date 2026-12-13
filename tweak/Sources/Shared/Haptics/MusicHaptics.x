@@ -309,8 +309,21 @@ static BOOL startEngine(void) {
     return YES;
 }
 
+static BOOL engineLost(NSError *error) {
+    return error && (error.code == CHHapticErrorCodeEngineNotRunning || error.code == CHHapticErrorCodeServerInterrupted);
+}
+
 static void stopEngine(void) {
-    [sg_rumble stopAtTime:CHHapticTimeImmediate error:nil];
+    if (atomic_exchange(&sg_engineStopped, false)) {
+        sg_engineRunning = NO;
+        sg_rumble = nil;
+        sg_rumbling = NO;
+    }
+    if (sg_rumble && sg_rumbling && sg_engineRunning) {
+        // Core Haptics raises an ObjC exception when an error-returning call fails with error:nil.
+        NSError *error = nil;
+        [sg_rumble stopAtTime:CHHapticTimeImmediate error:&error];
+    }
     sg_rumble = nil;
     sg_rumbling = NO;
     if (sg_engineRunning) [sg_engine stopWithCompletionHandler:nil];
@@ -346,7 +359,7 @@ static void playTap(const SGMusicEvent *event) {
     if (!player || ![player startAtTime:at error:&error]) {
         static int logged;
         if (logged++ < 3) SGLog(@"music haptics: a tap did not play: %@", error);
-        if (error.code == CHHapticErrorCodeEngineNotRunning || error.code == CHHapticErrorCodeServerInterrupted) atomic_store(&sg_engineStopped, true);
+        if (engineLost(error)) atomic_store(&sg_engineStopped, true);
         return;
     }
     sg_stats.taps++;
@@ -356,7 +369,13 @@ static void playTap(const SGMusicEvent *event) {
 
 static void stopRumble(NSTimeInterval at) {
     if (!sg_rumbling) return;
-    [sg_rumble stopAtTime:at error:nil];
+    if (sg_rumble && sg_engineRunning && !atomic_load(&sg_engineStopped)) {
+        NSError *error = nil;
+        if (![sg_rumble stopAtTime:at error:&error]) {
+            if (engineLost(error)) atomic_store(&sg_engineStopped, true);
+            else if (error.code == CHHapticErrorCodeInvalidPatternPlayer) sg_rumble = nil;
+        }
+    }
     sg_rumbling = NO;
 }
 
@@ -391,6 +410,7 @@ static void playLevel(const SGMusicEvent *event) {
         if (!sg_rumble) {
             static int logged;
             if (logged++ < 3) SGLog(@"music haptics: no rumble: %@", error);
+            if (engineLost(error)) atomic_store(&sg_engineStopped, true);
             return;
         }
     }
@@ -399,16 +419,24 @@ static void playLevel(const SGMusicEvent *event) {
         [[CHHapticDynamicParameter alloc] initWithParameterID:CHHapticDynamicParameterIDHapticSharpnessControl value:event->sharpness relativeTime:0],
     ];
     if (!sg_rumbling) {
-        [sg_rumble sendParameters:controls atTime:CHHapticTimeImmediate error:nil];
-        if (![sg_rumble startAtTime:at error:&error]) {
+        if (![sg_rumble sendParameters:controls atTime:CHHapticTimeImmediate error:&error]
+            || ![sg_rumble startAtTime:at error:&error]) {
             static int logged;
             if (logged++ < 3) SGLog(@"music haptics: the rumble did not start: %@", error);
+            if (engineLost(error)) atomic_store(&sg_engineStopped, true);
             sg_rumble = nil;
             return;
         }
         sg_rumbling = YES;
     } else {
-        [sg_rumble sendParameters:controls atTime:at error:nil];
+        if (![sg_rumble sendParameters:controls atTime:at error:&error]) {
+            if (engineLost(error)) atomic_store(&sg_engineStopped, true);
+            else if (error.code == CHHapticErrorCodeInvalidPatternPlayer) {
+                sg_rumble = nil;
+                sg_rumbling = NO;
+            }
+            return;
+        }
     }
     sg_rumbleSentAt = heard;
     sg_rumbleSent = level;
@@ -463,6 +491,7 @@ static void *playerLoop(void *unused) {
                     } else if (event.kind == SGMusicEventKick || snares) {
                         playTap(&event);
                     }
+                    if (atomic_load(&sg_engineStopped)) break;
                 }
                 any = YES;
             }
