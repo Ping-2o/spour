@@ -278,22 +278,38 @@ static NSDictionary *SGShaderParamDictionary(NSDictionary *line) {
     return fallbackEntry;
 }
 
-// Where the manifest may be: the tweak's own bundle as Theos installs it, a bundle beside the
-// dylib, then the source tree for a build run from the repo. The first directory with a manifest
-// wins, so a shipped bundle is never shadowed by a developer's checkout.
-static NSArray<NSString *> *SGShaderSearchPaths(void) {
+static void SGAddShaderRoot(NSMutableArray<NSString *> *paths, NSString *root) {
+    if (!root.length) return;
+    NSString *directory = [root stringByAppendingPathComponent:@"Chroma/Shaders"];
+    if (![paths containsObject:directory]) [paths addObject:directory];
+}
+
+// Where the manifest may be. The IPA carries the tweak's resources in spotifyglass.bundle at the
+// app bundle's root (not beside the dylib, which sits in Frameworks/), so the app bundle is asked
+// first; then a bundle beside the dylib, the paths a jailbroken install uses, and the source tree
+// for a run from the repo. The first directory with a manifest wins, so a shipped bundle is never
+// shadowed by a developer's checkout.
+NSArray<NSString *> *SGShaderSearchDirectories(void) {
     NSMutableArray<NSString *> *paths = [NSMutableArray array];
-    for (NSString *root in @[@"/Library/Application Support/spotifyglass/spotifyglass.bundle",
-                            @"/var/jb/Library/Application Support/spotifyglass/spotifyglass.bundle"]) {
-        [paths addObject:[root stringByAppendingPathComponent:@"Chroma/Shaders"]];
+    for (NSBundle *bundle in @[[NSBundle mainBundle], [NSBundle bundleForClass:SGShaderCatalog.class]]) {
+        NSURL *url = [bundle URLForResource:@"spotifyglass" withExtension:@"bundle"];
+        if (url.path.length) SGAddShaderRoot(paths, url.path);
+        SGAddShaderRoot(paths, [bundle.bundlePath stringByAppendingPathComponent:@"spotifyglass.bundle"]);
     }
     Dl_info info = {0};
     if (dladdr((__bridge const void *)(SGShaderCatalog.class), &info) && info.dli_fname) {
         NSString *dir = [NSString stringWithUTF8String:info.dli_fname].stringByDeletingLastPathComponent;
         if (dir.length) {
-            [paths addObject:[dir stringByAppendingPathComponent:@"spotifyglass.bundle/Chroma/Shaders"]];
-            [paths addObject:[dir stringByAppendingPathComponent:@"Chroma/Shaders"]];
+            SGAddShaderRoot(paths, [dir stringByAppendingPathComponent:@"spotifyglass.bundle"]);
+            SGAddShaderRoot(paths, dir);
+            // The tweak's dylib is in Frameworks/ in the app, the bundle one level up at its root.
+            SGAddShaderRoot(paths, [dir stringByAppendingPathComponent:@"../spotifyglass.bundle"]);
+            SGAddShaderRoot(paths, [dir stringByAppendingPathComponent:@".."]);
         }
+    }
+    for (NSString *root in @[@"/Library/Application Support/spotifyglass/spotifyglass.bundle",
+                            @"/var/jb/Library/Application Support/spotifyglass/spotifyglass.bundle"]) {
+        SGAddShaderRoot(paths, root);
     }
     // __FILE__ is absolute in a build that names the full path; if it is relative this is skipped
     // and the two relative paths below cover a run from the repo root or from tweak/.
@@ -314,7 +330,7 @@ static NSArray<NSString *> *SGShaderSearchPaths(void) {
 - (void)loadIfNeeded {
     if (_loaded) return;
     _loaded = YES;
-    for (NSString *directory in SGShaderSearchPaths()) {
+    for (NSString *directory in SGShaderSearchDirectories()) {
         NSString *path = [directory stringByAppendingPathComponent:SGShaderManifestName];
         NSData *data = [NSData dataWithContentsOfFile:path];
         if (!data) continue;

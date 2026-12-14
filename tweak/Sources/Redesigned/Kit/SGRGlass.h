@@ -23,3 +23,8 @@ UIView *SGRGlassInside(UIView *control, const void *key, CGFloat side);
 // leads (the playlist header's Play). `prominent` lays a white film inside the shape, so that control
 // reads a step brighter than the circles beside it without leaving the same material.
 UIView *SGRGlassCapsuleInside(UIView *control, const void *key, CGSize size, BOOL prominent);
+
+// The same, in a rounded rectangle `size` across with `radius` corners: for a surface that is a shape
+// of its own rather than a control's circle, such as a Home shortcut tile. It is the same material as
+// the circle and the capsule, never a second glass.
+UIView *SGRGlassRoundedInside(UIView *control, const void *key, CGSize size, CGFloat radius);

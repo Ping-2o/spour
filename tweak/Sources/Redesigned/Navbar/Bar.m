@@ -71,6 +71,8 @@ static void applyChromeFilm(UIView *host) {
     UIImage *_image;
     UIImage *_selectedImage;
     BOOL _accent;
+    BOOL _drawn;
+    BOOL _drawnLit;
     __weak SGRBarTabView *_twin;
 }
 
@@ -144,25 +146,63 @@ static void applyChromeFilm(UIView *host) {
 - (void)showLit {
     UIImage *image = _lit ? (_selectedImage ?: _image) : _image;
     UIColor *color = _lit ? SGRPrimary() : SGRSecondary();
-    self.glyph.image = image;
-    self.label.textColor = color;
+    // A tab change moves the lit state from one tab to another: the glyph crossfades between the
+    // filled and outline images, the label eases between the accent and the dim tone, and the
+    // newly lit glyph gives a small spring pop. Under Reduce Motion all of it lands at once.
+    BOOL changed = _drawn && _drawnLit != _lit;
+    _drawn = YES;
+    _drawnLit = _lit;
+    if (changed && self.window && !SGRReduceMotion()) {
+        if (image != self.glyph.image) {
+            [UIView transitionWithView:self.glyph duration:0.22 options:UIViewAnimationOptionTransitionCrossDissolve | UIViewAnimationOptionAllowUserInteraction animations:^{
+                self.glyph.image = image;
+            } completion:nil];
+        }
+        [UIView animateWithDuration:0.22 delay:0 options:UIViewAnimationOptionAllowUserInteraction | UIViewAnimationOptionBeginFromCurrentState animations:^{
+            self.label.textColor = color;
+            self.label.alpha = self->_lit ? 1 : 0.72;
+        } completion:nil];
+        if (_lit) {
+            self.glyph.transform = CGAffineTransformMakeScale(0.86, 0.86);
+            [UIView animateWithDuration:0.34 delay:0 usingSpringWithDamping:0.62 initialSpringVelocity:0.5 options:UIViewAnimationOptionAllowUserInteraction | UIViewAnimationOptionBeginFromCurrentState animations:^{
+                self.glyph.transform = CGAffineTransformIdentity;
+            } completion:nil];
+        }
+    } else {
+        self.glyph.image = image;
+        self.label.textColor = color;
+        self.label.alpha = _lit ? 1 : 0.72;
+    }
     // The twin is weak and is only made once the bar has a host (makeTwinIn:), so it can be nil
     // here: hold it once and go through the accessors, which are a no-op on nil.
     SGRBarTabView *twin = self.twin;
     twin.glyph.image = image;
     twin.label.textColor = color;
+    twin.label.alpha = _lit ? 1 : 0.72;
 }
 
 - (void)setPreviewing:(BOOL)previewing {
     _previewing = previewing;
-    self.transform = previewing ? CGAffineTransformMakeScale(1.12, 1.12) : CGAffineTransformIdentity;
-    _twin.transform = self.transform;
+    // Chroma swells the previewed tab by (width + extra)/width, extra 14.15 (16 when lit).
+    CGFloat width = MAX(1, CGRectGetWidth(self.bounds));
+    CGFloat extra = _lit ? 16 : 14.15;
+    CGFloat scale = previewing ? (width + extra) / width : 1;
+    void (^change)(void) = ^{
+        self.transform = scale == 1 ? CGAffineTransformIdentity : CGAffineTransformMakeScale(scale, scale);
+        self->_twin.transform = self.transform;
+    };
+    if (SGRReduceMotion()) change(); else SGRAnimate(SGRMotionPress, change, nil);
 }
 
 - (void)setHeld:(BOOL)held {
     _held = held;
-    self.alpha = held ? 0.6 : 1;
-    _twin.alpha = self.alpha;
+    CGFloat alpha = held ? 0.6 : 1;
+    if (SGRReduceMotion()) {
+        self.alpha = alpha;
+    } else {
+        SGRAnimate(SGRMotionFade, ^{ self.alpha = alpha; }, nil);
+    }
+    _twin.alpha = alpha;
 }
 
 - (void)setShowsLabel:(BOOL)showsLabel {
@@ -1002,11 +1042,18 @@ void SGRBarComputePlan(SGRBarPlan *plan, SGRBarState *state, SGRBarInput input, 
 }
 
 - (CGFloat)swellOf:(NSInteger)index {
-    return [[self tabIDAt:index] isEqualToString:_hoverID] ? 1.12 : 1;
+    if (![[self tabIDAt:index] isEqualToString:_hoverID]) return 1;
+    // Chroma's swell: the hovered tab grows by 14.15 pt (16 when it is the lit one) over its width.
+    CGFloat width = MAX(1, CGRectGetWidth([self collapsedFrameAt:index]) + 6);
+    return (width + ([self shownIndexOf:_hoverID] == (NSInteger)(_contracted ? _coLit : _exLit) ? 16 : 14.15)) / width;
 }
 
 - (void)swell:(NSInteger)index {
-    _tabViews[[self tabIDAt:index]].transform = CGAffineTransformMakeScale([self swellOf:index], [self swellOf:index]);
+    SGRBarTabView *view = _tabViews[[self tabIDAt:index]];
+    if (!view) return;
+    CGFloat scale = [self swellOf:index];
+    void (^change)(void) = ^{ view.transform = CGAffineTransformMakeScale(scale, scale); };
+    if (SGRReduceMotion()) change(); else SGRAnimate(SGRMotionPress, change, nil);
 }
 
 - (CGRect)liftedFrameAt:(NSInteger)index {
@@ -1029,7 +1076,10 @@ void SGRBarComputePlan(SGRBarPlan *plan, SGRBarState *state, SGRBarInput input, 
 
 - (void)lensUpTo:(NSInteger)index {
     [_sel unliftTo:[self collapsedFrameAt:index] move:0];
-    for (SGRBarTabView *view in _tabViews.allValues) view.transform = CGAffineTransformIdentity;
+    for (SGRBarTabView *view in _tabViews.allValues) {
+        if (SGRReduceMotion()) view.transform = CGAffineTransformIdentity;
+        else SGRAnimate(SGRMotionPress, ^{ view.transform = CGAffineTransformIdentity; }, nil);
+    }
 }
 
 #pragma mark - accessibility

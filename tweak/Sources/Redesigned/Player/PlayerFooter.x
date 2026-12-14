@@ -122,6 +122,35 @@ static SGRGlyphButton *lyricsGlyphIn(UIView *host) {
     return glyph;
 }
 
+// The glyph lives on the player's own view, not on a unit's: 9.2.8 does not reliably lay a footer unit
+// out (device report, 2026-12: the button never appeared), and a unit's view is a narrow strip the
+// lowered row can leave. `anchor` is anything in the footer row, when one is there, so the glyph rides
+// the row's move; otherwise it sits where lowerRow puts that row.
+static void placeLyricsGlyph(UIView *host, UIView *anchor) {
+    if (!host) return;
+    SGRGlyphButton *lyrics = lyricsGlyphIn(host);
+    lyrics.bounds = CGRectMake(0, 0, 44, 44);
+    lyrics.hidden = NO;
+    lyrics.alpha = 1;
+    CGFloat width = host.bounds.size.width;
+    BOOL rtl = host.effectiveUserInterfaceLayoutDirection == UIUserInterfaceLayoutDirectionRightToLeft;
+    CGFloat y;
+    if (anchor && anchor.window) {
+        y = [anchor convertPoint:CGPointMake(0, CGRectGetMidY(anchor.bounds)) toView:host].y;
+    } else {
+        UIEdgeInsets safe = host.safeAreaInsets;
+        y = CGRectGetHeight(host.bounds) - MAX(safe.bottom + kRowAboveSafeArea, kRowMinBottom);
+    }
+    lyrics.center = CGPointMake(round(width * (rtl ? kTrailing : kLeading)), round(y));
+    [host bringSubviewToFront:lyrics];
+    static __weak UIView *loggedHost;
+    if (loggedHost != host) {
+        loggedHost = host;
+        SGLog(@"redesign player: lyrics glyph on %@ %.0fx%.0f at %.0f,%.0f (footer row %@)", NSStringFromClass(host.class),
+              width, CGRectGetHeight(host.bounds), lyrics.center.x, lyrics.center.y, anchor ? @"found" : @"not found");
+    }
+}
+
 #pragma mark - the row
 
 static UIView *connectGlyphIn(UIView *holder) {
@@ -230,7 +259,7 @@ static void lowerRow(UIView *row) {
     // The unit lays out before its row does, and the moves are measured from where the row put things.
     UIView *row = SGRowIn(host);
     [row layoutIfNeeded];
-    CGFloat width = host.bounds.size.width, middleY = CGRectGetMidY(host.bounds);
+    CGFloat width = host.bounds.size.width;
     BOOL rtl = host.effectiveUserInterfaceLayoutDirection == UIUserInterfaceLayoutDirectionRightToLeft;
 
     UIView *share = SGRFindByIdentifier(host, @"ShareButtonNowPlayingView", &kShareKey);
@@ -258,28 +287,38 @@ static void lowerRow(UIView *row) {
     SGRUpNextAttachToQueueControl(queue);
 
     lowerRow(host);
-    // The row moves down after the unit lays out, so the lyrics glyph follows it there, and it goes
-    // over everything the footer put above it: at the unit's middle it could sit under the moved row.
-    SGRGlyphButton *lyrics = lyricsGlyphIn(host);
-    lyrics.bounds = CGRectMake(0, 0, 44, 44);
-    CGPoint rowMiddle = row ? [row convertPoint:CGPointMake(0, CGRectGetMidY(row.bounds)) toView:host]
-                            : CGPointMake(0, middleY);
-    lyrics.center = CGPointMake(round(width * (rtl ? kTrailing : kLeading)), rowMiddle.y);
-    [host bringSubviewToFront:lyrics];
+    // The glyph is placed from the player's own layout pass, which finds the row by its queue button;
+    // this only keeps its state current.
     SGRPlayerLyricsChanged();
     // The volume row, when asked for, sits just above the footer row, inside the player.
     SGRVolumeAttachToPlayer(playerViewFor(host), SGRowIn(host));
 
     static dispatch_once_t once;
     dispatch_once(&once, ^{
-        SGLog(@"redesign player: footer lyrics at %.0f, connect %.0f (%@) to %.0f, queue %.0f to %.0f, share %@", lyrics.center.x,
+        SGLog(@"redesign player: footer connect %.0f (%@) to %.0f, queue %.0f to %.0f, share %@",
               connectFrom, glyph ? @"glyph" : @"button", round(width * kMiddle), queueFrom, round(width * (rtl ? kLeading : kTrailing)), share ? @"gone" : @"not found");
     });
+}
+%end
+
+// The player's own layout pass, which runs whether or not any footer unit does: the lyrics glyph is
+// placed here too, so it is on screen even when the footer is not.
+%hook _TtC19NowPlaying_ViewImpl24NowPlayingViewController
+- (void)viewDidLayoutSubviews {
+    %orig;
+    UIView *host = ((UIViewController *)self).viewIfLoaded;
+    if (!host || host.bounds.size.height < 300) return;
+    UIView *queue = SGRFindByIdentifier(host, @"QueueButtonNowPlaying", &kQueueKey);
+    placeLyricsGlyph(host, queue);
+    SGRPlayerLyricsChanged();
 }
 %end
 
 %ctor {
     if (!SGRedesignedUI()) return;
     %init;
-    SGRequireClasses(@[@"_TtC20NowPlaying_ModesImpl18FooterElementsUnit"]);
+    SGRequireClasses(@[
+        @"_TtC20NowPlaying_ModesImpl18FooterElementsUnit",
+        @"_TtC19NowPlaying_ViewImpl24NowPlayingViewController",
+    ]);
 }

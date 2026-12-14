@@ -90,7 +90,7 @@ static void keepFilm(UIView *shape, BOOL prominent, SGRGlassMode mode) {
     }
 }
 
-static UIView *glassInside(UIView *control, const void *key, CGSize size, BOOL capsule, BOOL prominent) {
+static UIView *glassInside(UIView *control, const void *key, CGSize size, BOOL capsule, CGFloat radius, BOOL prominent) {
     if (!control || !key) return nil;
     SGRGlassMode mode = glassMode();
     NSInteger look = glassLook();
@@ -120,7 +120,7 @@ static UIView *glassInside(UIView *control, const void *key, CGSize size, BOOL c
     CGRect bounds = CGRectMake(0, 0, size.width, size.height);
     if (!CGRectEqualToRect(shape.bounds, bounds)) {
         shape.bounds = bounds;
-        SGShapeGlass(shape, MIN(size.width, size.height) / 2, capsule);
+        SGShapeGlass(shape, radius > 0 ? radius : MIN(size.width, size.height) / 2, capsule);
     }
     keepFilm(shape, prominent, mode);
     CGPoint middle = CGPointMake(CGRectGetMidX(control.bounds), CGRectGetMidY(control.bounds));
@@ -129,9 +129,13 @@ static UIView *glassInside(UIView *control, const void *key, CGSize size, BOOL c
 }
 
 UIView *SGRGlassInside(UIView *control, const void *key, CGFloat side) {
-    return glassInside(control, key, CGSizeMake(side, side), YES, NO);
+    return glassInside(control, key, CGSizeMake(side, side), YES, 0, NO);
 }
 
 UIView *SGRGlassCapsuleInside(UIView *control, const void *key, CGSize size, BOOL prominent) {
-    return glassInside(control, key, size, YES, prominent);
+    return glassInside(control, key, size, YES, 0, prominent);
+}
+
+UIView *SGRGlassRoundedInside(UIView *control, const void *key, CGSize size, CGFloat radius) {
+    return glassInside(control, key, size, NO, radius, NO);
 }

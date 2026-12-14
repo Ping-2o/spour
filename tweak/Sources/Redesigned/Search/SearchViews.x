@@ -11,7 +11,7 @@
 #import "Redesigned/Kit/SGRKit.h"
 #import "Search.h"
 
-static char kLensKey, kLensChipsKey, kGlassKey, kFieldGlassKey;
+static char kLensKey, kLensChipsKey;
 
 static UIView *firstOfClass(UIView *root, NSString *className) {
     Class cls = NSClassFromString(className);
@@ -186,13 +186,11 @@ static void installLens(UIViewController *controller) {
 
 #pragma mark - the field
 
-static void styleField(UIView *root, const void *key) {
+// The field as the redesign's capsule (Kit/SGRTopBarGlass.h), its own paint off so the material shows.
+static void styleField(UIView *root) {
     UITextField *field = (UITextField *)firstOfClass(root, @"UITextField");
     if (!field) return;
-    field.backgroundColor = UIColor.clearColor;
-    field.layer.cornerRadius = CGRectGetHeight(field.bounds) / 2;
-    field.layer.cornerCurve = kCACornerCurveContinuous;
-    SGRGlassCapsuleInside(field, key, field.bounds.size, NO);
+    SGRTopBarGlassBar(field, NO);
 }
 
 #pragma mark - hooks
@@ -255,10 +253,7 @@ static BOOL insideSearch(UIView *view) {
     if (!SGRSearchOn(SGRKeySearchLensFilter)) return;
     UIView *chip = (UIView *)self;
     if (chip.alpha == 0 || !insideSearch(chip)) return;
-    chip.backgroundColor = UIColor.clearColor;
-    chip.layer.cornerRadius = CGRectGetHeight(chip.bounds) / 2;
-    chip.layer.cornerCurve = kCACornerCurveContinuous;
-    SGRGlassCapsuleInside(chip, &kGlassKey, chip.bounds.size, ((UIControl *)chip).isSelected);
+    SGRTopBarGlassBar(chip, ((UIControl *)chip).isSelected);
 }
 %end
 
@@ -266,7 +261,7 @@ static BOOL insideSearch(UIView *view) {
 - (void)viewWillLayoutSubviews {
     %orig;
     if (!SGRSearchOn(SGRKeySearchResults)) return;
-    styleField(((UIViewController *)self).viewIfLoaded, &kFieldGlassKey);
+    styleField(((UIViewController *)self).viewIfLoaded);
 }
 %end
 

@@ -14,8 +14,9 @@
 #import <ImageIO/ImageIO.h>
 
 static const int kSize = 512;
-static NSString *gRoot = nil;      // repo root
-static NSString *gOutDir = nil;     // harness/shaders/out
+static NSString *gRoot = nil;       // repo root
+static NSString *gOutDir = nil;     // harness/shaders/out, or --out
+static NSString *gShaderDir = nil;  // .../Shaders, or --dir
 
 // ---------------------------------------------------------------------------
 // Mark 1: a tiny MSL struct-layout reader
@@ -40,7 +41,11 @@ typedef struct { NSUInteger size; NSUInteger align; } SALayout;
 
 static NSString *NormalizedType(NSString *type) {
     NSString *t = [type stringByReplacingOccurrencesOfString:@"metal::" withString:@""];
-    return [t stringByTrimmingCharactersInSet:[NSCharacterSet whitespaceCharacterSet]];
+    t = [t stringByTrimmingCharactersInSet:[NSCharacterSet whitespaceCharacterSet]];
+    // The Ambient header spells its shared fields with these (Metal build).
+    if ([t isEqualToString:@"SGA_F2"]) return @"float2";
+    if ([t isEqualToString:@"SGA_F4"]) return @"float4";
+    return t;
 }
 
 static BOOL BaseLayout(NSString *type, NSUInteger *size, NSUInteger *align) {
@@ -52,9 +57,12 @@ static BOOL BaseLayout(NSString *type, NSUInteger *size, NSUInteger *align) {
             @"char": @[@1, @1], @"bool": @[@1, @1], @"uchar": @[@1, @1],
             @"short": @[@2, @2], @"ushort": @[@2, @2], @"half": @[@2, @2],
             @"int": @[@4, @4], @"uint": @[@4, @4], @"float": @[@4, @4], @"half2": @[@4, @4],
-            @"float2": @[@8, @8], @"int2": @[@8, @8], @"uint2": @[@8, @8], @"half4": @[@8, @8],
+            @"half3": @[@8, @8], @"half4": @[@8, @8],
+            @"float2": @[@8, @8], @"int2": @[@8, @8], @"uint2": @[@8, @8],
             @"float3": @[@16, @16], @"int3": @[@16, @16], @"uint3": @[@16, @16],
             @"float4": @[@16, @16], @"int4": @[@16, @16], @"uint4": @[@16, @16],
+            @"float2x2": @[@16, @8], @"float3x3": @[@48, @16], @"float4x4": @[@64, @16],
+            @"int2x2": @[@16, @8], @"int3x3": @[@48, @16], @"int4x4": @[@64, @16],
         };
     });
     NSArray *v = map[t];
@@ -119,6 +127,85 @@ static BOOL LayoutOfStruct(StructDef *def, NSDictionary<NSString *, StructDef *>
     return YES;
 }
 
+static NSString *Trimmed(NSString *s) {
+    return [s stringByTrimmingCharactersInSet:[NSCharacterSet whitespaceAndNewlineCharacterSet]];
+}
+
+// Parses one struct body into fields. Handles comma-separated declarators
+// (`float a, b, c;`), arrays and `[[attribute]]` annotations.
+static void AppendStructFields(NSString *body, NSMutableArray<Field *> *fields) {
+    NSError *error = nil;
+    NSRegularExpression *firstRe = [NSRegularExpression regularExpressionWithPattern:
+        @"(?s)^(.*?)\\s+([A-Za-z_]\\w*)\\s*(?:\\[\\s*(\\d+)\\s*\\])?$" options:0 error:&error];
+    NSRegularExpression *moreRe = [NSRegularExpression regularExpressionWithPattern:
+        @"(?s)^([A-Za-z_]\\w*)\\s*(?:\\[\\s*(\\d+)\\s*\\])?$" options:0 error:&error];
+
+    // Comments first: one can hold a ';' ("the last tap; large when there was none"),
+    // which would otherwise split a declaration in two.
+    NSMutableArray<NSString *> *kept = [NSMutableArray array];
+    for (NSString *line in [body componentsSeparatedByString:@"\n"]) {
+        NSRange comment = [line rangeOfString:@"//"];
+        [kept addObject:comment.location == NSNotFound ? line : [line substringToIndex:comment.location]];
+    }
+    NSString *clean = [kept componentsJoinedByString:@"\n"];
+    while (YES) {
+        NSRange a = [clean rangeOfString:@"/*"];
+        if (a.location == NSNotFound) break;
+        NSRange b = [clean rangeOfString:@"*/" options:0
+                                  range:NSMakeRange(a.location, clean.length - a.location)];
+        if (b.location == NSNotFound) break;
+        clean = [clean stringByReplacingCharactersInRange:NSMakeRange(a.location, NSMaxRange(b) - a.location)
+                                              withString:@""];
+    }
+
+    for (NSString *chunk in [clean componentsSeparatedByString:@";"]) {
+        NSString *decl = chunk;
+        NSRange comment = [decl rangeOfString:@"//"];
+        if (comment.location != NSNotFound) decl = [decl substringToIndex:comment.location];
+        // Drop [[position]], [[flat]], [[buffer(0)]]-style annotations.
+        while (YES) {
+            NSRange a = [decl rangeOfString:@"[["];
+            if (a.location == NSNotFound) break;
+            NSRange tail = NSMakeRange(a.location, decl.length - a.location);
+            NSRange b = [decl rangeOfString:@"]]" options:0 range:tail];
+            if (b.location == NSNotFound) break;
+            decl = [decl stringByReplacingCharactersInRange:NSMakeRange(a.location, NSMaxRange(b) - a.location)
+                                                withString:@""];
+        }
+        decl = Trimmed(decl);
+        if (!decl.length) continue;
+        NSArray<NSString *> *parts = [decl componentsSeparatedByString:@","];
+        NSString *baseType = nil;
+        for (NSUInteger pi = 0; pi < parts.count; pi++) {
+            NSString *part = Trimmed(parts[pi]);
+            if (!part.length) continue;
+            NSString *type = nil, *name = nil;
+            NSInteger count = 0;
+            NSRegularExpression *re = pi == 0 ? firstRe : moreRe;
+            NSTextCheckingResult *m = [re firstMatchInString:part options:0 range:NSMakeRange(0, part.length)];
+            if (!m) continue;
+            if (pi == 0) {
+                type = Trimmed([part substringWithRange:[m rangeAtIndex:1]]);
+                baseType = type;
+                name = [part substringWithRange:[m rangeAtIndex:2]];
+                if ([m rangeAtIndex:3].location != NSNotFound)
+                    count = [[part substringWithRange:[m rangeAtIndex:3]] integerValue];
+            } else {
+                type = baseType;
+                name = [part substringWithRange:[m rangeAtIndex:1]];
+                if ([m rangeAtIndex:2].location != NSNotFound)
+                    count = [[part substringWithRange:[m rangeAtIndex:2]] integerValue];
+            }
+            if (!type.length || !name.length) continue;
+            Field *field = [Field new];
+            field.type = type;
+            field.name = name;
+            if (count > 0) field.count = (NSUInteger)count;
+            [fields addObject:field];
+        }
+    }
+}
+
 static NSDictionary<NSString *, StructDef *> *ParseStructs(NSString *source) {
     NSMutableDictionary *defs = [NSMutableDictionary dictionary];
     NSError *error = nil;
@@ -127,28 +214,21 @@ static NSDictionary<NSString *, StructDef *> *ParseStructs(NSString *source) {
     for (NSTextCheckingResult *m in [re matchesInString:source options:0 range:NSMakeRange(0, source.length)]) {
         StructDef *def = [StructDef new];
         def.name = [source substringWithRange:[m rangeAtIndex:1]];
-        NSString *body = [source substringWithRange:[m rangeAtIndex:2]];
         NSMutableArray *fields = [NSMutableArray array];
-        for (NSString *chunk in [body componentsSeparatedByString:@";"]) {
-            NSString *decl = chunk;
-            NSRange comment = [decl rangeOfString:@"//"];
-            if (comment.location != NSNotFound) decl = [decl substringToIndex:comment.location];
-            decl = [decl stringByTrimmingCharactersInSet:[NSCharacterSet whitespaceAndNewlineCharacterSet]];
-            if (decl.length == 0) continue;
-            NSRegularExpression *f = [NSRegularExpression regularExpressionWithPattern:
-                @"^(.*?)\\s+([A-Za-z_]\\w*)\\s*(?:\\[\\s*(\\d+)\\s*\\])?$" options:0 error:&error];
-            NSTextCheckingResult *fm = [f firstMatchInString:decl options:0 range:NSMakeRange(0, decl.length)];
-            if (!fm) continue;
-            Field *field = [Field new];
-            field.type = [[decl substringWithRange:[fm rangeAtIndex:1]]
-                stringByTrimmingCharactersInSet:[NSCharacterSet whitespaceCharacterSet]];
-            field.name = [decl substringWithRange:[fm rangeAtIndex:2]];
-            if ([fm rangeAtIndex:3].location != NSNotFound)
-                field.count = [[decl substringWithRange:[fm rangeAtIndex:3]] integerValue];
-            [fields addObject:field];
-        }
+        AppendStructFields([source substringWithRange:[m rangeAtIndex:2]], fields);
         def.fields = fields;
         defs[def.name] = def;
+    }
+    // typedef struct { ... } Name;  (SGAmbientShared.h's SGAFrame and friends)
+    NSRegularExpression *tre = [NSRegularExpression regularExpressionWithPattern:
+        @"typedef\\s+struct\\s*\\{([^}]*)\\}\\s*([A-Za-z_]\\w*)\\s*;" options:0 error:&error];
+    for (NSTextCheckingResult *m in [tre matchesInString:source options:0 range:NSMakeRange(0, source.length)]) {
+        StructDef *def = [StructDef new];
+        def.name = [source substringWithRange:[m rangeAtIndex:2]];
+        NSMutableArray *fields = [NSMutableArray array];
+        AppendStructFields([source substringWithRange:[m rangeAtIndex:1]], fields);
+        def.fields = fields;
+        if (!defs[def.name]) defs[def.name] = def;
     }
     return defs;
 }
@@ -253,8 +333,41 @@ static float NumberAt(NSArray<NSNumber *> *v, NSUInteger i) {
     if ([t isEqualToString:@"char"] || [t isEqualToString:@"bool"] || [t isEqualToString:@"uchar"]) {
         return;   // padding and flags stay zero
     }
-    NSArray<NSNumber *> *v = values[f.name];
+    NSArray *v = values[f.name];
     if ([v isKindOfClass:[NSNumber class]]) v = @[(NSNumber *)v];
+
+    NSUInteger sz = 0, al = 0;
+    if (!BaseLayout(t, &sz, &al)) return;
+    if ([t hasPrefix:@"half"]) return;   // only output structs use half; no uniform block does
+    NSUInteger elements = f.count ? f.count : 1;
+
+    // Matrices: identity unless a flat 16-value list is given. Columns are 16 bytes.
+    NSUInteger rows = 0, cols = 0;
+    if ([t hasSuffix:@"2x2"]) { rows = 2; cols = 2; }
+    else if ([t hasSuffix:@"3x3"]) { rows = 3; cols = 3; }
+    else if ([t hasSuffix:@"4x4"]) { rows = 4; cols = 4; }
+    if (rows) {
+        BOOL isInt = [t hasPrefix:@"int"];
+        for (NSUInteger e = 0; e < elements; e++) {
+            uint8_t *base = p + e * sz;
+            NSArray *mv = v;
+            if (v.count && [v[0] isKindOfClass:[NSArray class]]) mv = v[e % v.count];
+            for (NSUInteger c = 0; c < cols; c++) {
+                for (NSUInteger r = 0; r < rows; r++) {
+                    float value = (r == c) ? 1.0f : 0.0f;
+                    if (mv.count >= rows * cols) value = NumberAt(mv, r * cols + c);
+                    if (isInt) {
+                        int32_t iv = (int32_t)value;
+                        memcpy(base + c * 16 + r * 4, &iv, 4);
+                    } else {
+                        memcpy(base + c * 16 + r * 4, &value, 4);
+                    }
+                }
+            }
+        }
+        return;
+    }
+
     BOOL isInt = ([t isEqualToString:@"int"] || [t isEqualToString:@"uint"] ||
                   [t isEqualToString:@"int2"] || [t isEqualToString:@"uint2"] ||
                   [t isEqualToString:@"int3"] || [t isEqualToString:@"uint3"] ||
@@ -263,13 +376,17 @@ static float NumberAt(NSArray<NSNumber *> *v, NSUInteger i) {
     if ([t hasSuffix:@"2"]) components = 2;
     else if ([t hasSuffix:@"3"]) components = 3;
     else if ([t hasSuffix:@"4"]) components = 4;
-    for (NSUInteger c = 0; c < components; c++) {
-        if (isInt) {
-            int32_t iv = v ? (int32_t)NumberAt(v, c) : 0;
-            memcpy(p + c * 4, &iv, 4);
-        } else {
-            float fv = v ? NumberAt(v, c) : 0.0f;
-            memcpy(p + c * 4, &fv, 4);
+    for (NSUInteger e = 0; e < elements; e++) {
+        NSArray *vv = v;
+        if (v.count && [v[0] isKindOfClass:[NSArray class]]) vv = v[e % v.count];
+        for (NSUInteger c = 0; c < components; c++) {
+            if (isInt) {
+                int32_t iv = vv ? (int32_t)NumberAt(vv, c) : 0;
+                memcpy(p + e * sz + c * 4, &iv, 4);
+            } else {
+                float fv = vv ? NumberAt(vv, c) : 0.0f;
+                memcpy(p + e * sz + c * 4, &fv, 4);
+            }
         }
     }
 }
@@ -596,8 +713,8 @@ static NSMutableArray *gVariants = nil;
     result.shader = name;
     result.pass = @"main";
 
-    NSString *path = [gRoot stringByAppendingPathComponent:
-        [NSString stringWithFormat:@"tweak/Resources/Chroma/Shaders/%@.metal", name]];
+    NSString *path = [gShaderDir stringByAppendingPathComponent:
+        [NSString stringWithFormat:@"%@.metal", name]];
     NSError *readError = nil;
     NSString *source = [NSString stringWithContentsOfFile:path encoding:NSUTF8StringEncoding error:&readError];
     if (!source) {
@@ -985,7 +1102,516 @@ static NSMutableArray *gVariants = nil;
 @end
 
 // ---------------------------------------------------------------------------
-// Mark 7: main
+// Mark 7: inline shaders (Inline/manifest.json)
+// ---------------------------------------------------------------------------
+
+// One drawable entry point of an inline program, with the buffers and textures
+// its own vertex/fragment signatures declare.
+@interface InlinePass : NSObject
+@property (nonatomic, copy) NSString *fragment;
+@property (nonatomic, copy) NSString *vertex;
+@property (nonatomic) MTLPrimitiveType primitive;
+@property (nonatomic) NSUInteger vertexCount;
+@property (nonatomic) NSUInteger instanceCount;
+@property (nonatomic, strong) NSDictionary<NSNumber *, NSData *> *vertexBuffers;
+@property (nonatomic, strong) NSDictionary<NSNumber *, NSData *> *fragmentBuffers;
+@property (nonatomic, strong) NSDictionary<NSNumber *, NSString *> *textures;
+@end
+@implementation InlinePass
+@end
+
+static NSString *InlineRead(NSString *path) {
+    return [NSString stringWithContentsOfFile:path encoding:NSUTF8StringEncoding error:NULL];
+}
+
+// kind (vertex|fragment), return type and parameter list of a function.
+// Parameter lists can hold parentheses of their own ([[texture(0)]]), so the
+// end is found by counting them, not with [^)]*.
+static NSDictionary *InlineSignature(NSString *source, NSString *name) {
+    NSError *error = nil;
+    NSRegularExpression *re = [NSRegularExpression regularExpressionWithPattern:
+        @"(?m)^(vertex|fragment)\\s+([A-Za-z_]\\w*)\\s+([A-Za-z_]\\w*)\\s*\\(" options:0 error:&error];
+    for (NSTextCheckingResult *m in [re matchesInString:source options:0 range:NSMakeRange(0, source.length)]) {
+        if (![[source substringWithRange:[m rangeAtIndex:3]] isEqualToString:name]) continue;
+        NSUInteger open = NSMaxRange([m rangeAtIndex:0]) - 1;   // the '('
+        NSUInteger i = open + 1;
+        int depth = 1;
+        while (i < source.length && depth > 0) {
+            unichar c = [source characterAtIndex:i];
+            if (c == '(') depth++;
+            else if (c == ')') depth--;
+            i++;
+        }
+        if (depth != 0) return nil;
+        NSString *params = [source substringWithRange:NSMakeRange(open + 1, i - open - 2)];
+        return @{ @"kind": [source substringWithRange:[m rangeAtIndex:1]],
+                  @"ret": [source substringWithRange:[m rangeAtIndex:2]],
+                  @"params": params };
+    }
+    return nil;
+}
+
+static NSArray<NSString *> *InlineFunctionNames(NSString *source, NSString *kind) {
+    NSError *error = nil;
+    NSRegularExpression *re = [NSRegularExpression regularExpressionWithPattern:
+        [NSString stringWithFormat:@"(?m)^%@\\s+[A-Za-z_]\\w*\\s+([A-Za-z_]\\w*)\\s*\\(", kind]
+        options:0 error:&error];
+    NSMutableArray *names = [NSMutableArray array];
+    for (NSTextCheckingResult *m in [re matchesInString:source options:0 range:NSMakeRange(0, source.length)])
+        [names addObject:[source substringWithRange:[m rangeAtIndex:1]]];
+    return names;
+}
+
+static NSString *InlineStageInType(NSString *params) {
+    NSError *error = nil;
+    NSRegularExpression *re = [NSRegularExpression regularExpressionWithPattern:
+        @"([A-Za-z_]\\w*)\\s+[A-Za-z_]\\w*\\s*\\[\\[stage_in\\]\\]" options:0 error:&error];
+    NSTextCheckingResult *m = [re firstMatchInString:params options:0 range:NSMakeRange(0, params.length)];
+    return m ? [params substringWithRange:[m rangeAtIndex:1]] : nil;
+}
+
+// buffer index -> { type, pointer }
+static NSDictionary<NSNumber *, NSDictionary *> *InlineBufferBindings(NSString *params) {
+    NSMutableDictionary *out = [NSMutableDictionary dictionary];
+    NSError *error = nil;
+    NSRegularExpression *re = [NSRegularExpression regularExpressionWithPattern:
+        @"(?:const\\s+)?(?:constant|device)\\s+([A-Za-z_]\\w*)\\s*([&*])\\s*[A-Za-z_]\\w*\\s*\\[\\[buffer\\((\\d+)\\)\\]\\]"
+        options:0 error:&error];
+    for (NSTextCheckingResult *m in [re matchesInString:params options:0 range:NSMakeRange(0, params.length)]) {
+        out[@([[params substringWithRange:[m rangeAtIndex:3]] integerValue])] = @{
+            @"type": [params substringWithRange:[m rangeAtIndex:1]],
+            @"pointer": @([[params substringWithRange:[m rangeAtIndex:2]] isEqualToString:@"*"]),
+        };
+    }
+    return out;
+}
+
+// texture index -> declared name (all inline textures are texture2d<float>)
+static NSDictionary<NSNumber *, NSString *> *InlineTextureBindings(NSString *params) {
+    NSMutableDictionary *out = [NSMutableDictionary dictionary];
+    NSError *error = nil;
+    NSRegularExpression *re = [NSRegularExpression regularExpressionWithPattern:
+        @"texture2d<[^>]*>\\s+([A-Za-z_]\\w*)\\s*\\[\\[texture\\((\\d+)\\)\\]\\]" options:0 error:&error];
+    for (NSTextCheckingResult *m in [re matchesInString:params options:0 range:NSMakeRange(0, params.length)])
+        out[@([[params substringWithRange:[m rangeAtIndex:2]] integerValue])] =
+            [params substringWithRange:[m rangeAtIndex:1]];
+    return out;
+}
+
+static NSUInteger InlineArrayCount(NSString *type) {
+    if ([type isEqualToString:@"SGADrop"] || [type isEqualToString:@"SGAWipe"] ||
+        [type isEqualToString:@"Sprite"]) return 4;
+    if ([type isEqualToString:@"SGAEmber"]) return 8;
+    if ([type isEqualToString:@"Spin"]) return 3;
+    return 4;
+}
+
+static NSString *InlineTextureKey(NSString *program, NSUInteger slot) {
+    if ([program isEqualToString:@"GlassMark"]) return slot == 1 ? @"clip" : @"cover";
+    if ([program isEqualToString:@"GlassLayers"]) return slot == 1 ? @"cover" : @"state";
+    if ([program isEqualToString:@"Card"]) return slot == 0 ? @"cover" : slot == 1 ? @"clip" : @"state";
+    if ([program isEqualToString:@"Disc"]) return slot == 0 ? @"cover" : slot == 1 ? @"clip" : @"state";
+    if ([program isEqualToString:@"Cover"]) return slot == 1 ? @"clip" : @"cover";
+    if ([program isEqualToString:@"Ambient"]) {
+        switch (slot) {
+            case 0: return @"cover";
+            case 1: return @"clip";
+            case 2: return @"state";
+            case 3: return @"state";
+            case 4: return @"lyrics";
+            default: return @"state";
+        }
+    }
+    return @"cover";
+}
+
+// The struct values the inline uniforms need: plausible fields, keyed by name.
+// Structs that share a name (Uniforms, Frame) get a superset; fill only writes
+// the fields a struct really declares.
+static NSDictionary *InlineValues(NSString *type) {
+    if ([type isEqualToString:@"GlassUniforms"]) {
+        return @{ @"tilt": @[@0.18, @-0.12], @"time": @3.0, @"aspect": @1.0,
+                  @"strength": @1.0, @"leanGain": @1.0, @"shiftGain": @1.0, @"limit": @0.35,
+                  @"spot": @1.0, @"sparkle": @1.0, @"tapTime": @0.6, @"seeThrough": @1.0,
+                  @"tap": @[@0.12, @0.15], @"lamp": @0.0,
+                  @"frame": @[@0.0, @0.0, @1.0, @1.0] };
+    }
+    if ([type isEqualToString:@"Uniforms"]) {
+        return @{ @"toLocal": @[ @[@1,@0,@0,@0, @0,@1,@0,@0, @0,@0,@1,@0, @0,@0,@0,@1],
+                                @[@1,@0,@0,@0, @0,@1,@0,@0, @0,@0,@1,@0, @0,@0,@0,@1],
+                                @[@1,@0,@0,@0, @0,@1,@0,@0, @0,@0,@1,@0, @0,@0,@0,@1],
+                                @[@1,@0,@0,@0, @0,@1,@0,@0, @0,@0,@1,@0, @0,@0,@0,@1] ],
+                  @"toWorld": @[ @[@1,@0,@0,@0, @0,@1,@0,@0, @0,@0,@1,@0, @0,@0,@0,@1],
+                                 @[@1,@0,@0,@0, @0,@1,@0,@0, @0,@0,@1,@0, @0,@0,@0,@1],
+                                 @[@1,@0,@0,@0, @0,@1,@0,@0, @0,@0,@1,@0, @0,@0,@0,@1],
+                                 @[@1,@0,@0,@0, @0,@1,@0,@0, @0,@0,@1,@0, @0,@0,@0,@1] ],
+                  @"bounds": @[ @[@-1,@-1,@1,@1], @[@-1,@-1,@1,@1], @[@-1,@-1,@1,@1], @[@-1,@-1,@1,@1] ],
+                  @"clarity": @[@1,@1,@1,@1], @"view": @[@512,@512,@2.5,@600], @"anim": @[@0,@0.5,@0,@0],
+                  @"card": @[@256,@256,@150,@210], @"shape": @[@28,@1,@0,@0],
+                  @"foil": @[@256,@130,@55,@55], @"slot": @[@256,@110,@38,@8],
+                  @"shadow": @[@0,@10,@0,@0], @"strip": @[@0.30,@0.55,@0.85,@0.5],
+                  @"page": @[@0,@0,@0,@0],
+                  @"light": @[@0.3,@0.55], @"rot": @0.5, @"px": @0.0039,
+                  @"hasPrint": @1.0, @"hasMap": @0.0, @"seed": @0.37, @"detail": @1.0,
+                  @"backRect": @[@0,@0,@1,@1], @"backMix": @0.5 };
+    }
+    if ([type isEqualToString:@"SGAFrame"]) {
+        return @{ @"view": @[@0,@0,@1,@1],
+                  @"trainLights": @[ @[@0.20,@0.50,@0.15,@0.8], @[@0.35,@0.55,@0.20,@0.6],
+                                     @[@0.70,@0.60,@0.18,@0.5], @[@0.85,@0.45,@0.12,@0.4] ],
+                  @"lampTint": @[@1.0,@0.70,@0.45,@1],
+                  @"resolution": @[@512,@512], @"waterSize": @[@512,@512], @"sway": @[@0,@0],
+                  @"aspect": @1.0, @"time": @3.0, @"grainSeed": @1.0, @"amp": @1.0,
+                  @"brightness": @1.0, @"plateBlend": @0.5, @"scrollA": @0.0, @"scrollB": @0.0,
+                  @"zoom": @1.08, @"rain": @0.5, @"thunder": @0.2, @"fire": @0.5, @"wind": @0.3,
+                  @"noise": @0.2, @"ocean": @0.4, @"forest": @0.3, @"cafe": @0.2, @"train": @0.3,
+                  @"blur": @0.5, @"fog": @0.3, @"flash": @0.0, @"flashX": @0.5,
+                  @"fireLeft": @0.5, @"fireRight": @0.5, @"slant": @0.1,
+                  @"wipeFade": @1.0, @"fogFade": @1.0, @"bead": @0.5, @"hearth": @0.5, @"grade": @0.0 };
+    }
+    if ([type isEqualToString:@"SGAPlate"])
+        return @{ @"size": @[@512,@512], @"aspect": @1.0, @"place": @2.0 };
+    if ([type isEqualToString:@"SGADrop"])
+        return @{ @"position": @[@0.5,@0.5], @"radius": @0.05, @"stretch": @1.0 };
+    if ([type isEqualToString:@"SGAWipe"])
+        return @{ @"from": @[@0.2,@0.4], @"to": @[@0.8,@0.6], @"radius": @0.1 };
+    if ([type isEqualToString:@"SGAEmber"])
+        return @{ @"position": @[@0.5,@0.5], @"velocity": @[@0.0,@-0.1], @"size": @0.01,
+                  @"heat": @0.8, @"alpha": @1.0 };
+    if ([type isEqualToString:@"Sprite"])
+        return @{ @"center": @[@0.5,@0.5], @"radius": @40.0, @"kind": @1.5,
+                  @"color": @[@1.0,@0.5,@0.2,@1] };
+    if ([type isEqualToString:@"Frame"]) {
+        return @{ @"scaleX": @1.0, @"scaleY": @1.0, @"offsetX": @0.0, @"offsetY": @0.0,
+                  @"time": @3.0, @"blend": @0.5, @"warp": @0.35, @"saturation": @1.1,
+                  @"brightness": @1.0, @"ceiling": @1.0, @"shadeFrom": @0.5, @"shade": @0.2,
+                  @"dither": @0.01, @"size": @[@512,@512], @"pixel": @1.0 };
+    }
+    if ([type isEqualToString:@"Tint"])
+        return @{ @"r": @1.0, @"g": @0.4, @"b": @0.7, @"amount": @0.6 };
+    if ([type isEqualToString:@"Spin"])
+        return @{ @"sx": @1.0, @"sy": @1.0, @"time": @1.0, @"blend": @0.5,
+                  @"shade": @0.1, @"saturation": @1.0 };
+    if ([type isEqualToString:@"Spread"])
+        return @{ @"x": @1, @"y": @0, @"reach": @4, @"falloff": @0.5 };
+    if ([type isEqualToString:@"Backdrop"])
+        return @{ @"scaleX": @1.0, @"scaleY": @1.0, @"offsetX": @0.0, @"offsetY": @0.0,
+                  @"zoom": @1.0, @"lift": @0.0, @"shadeFrom": @0.5, @"shade": @0.2, @"dither": @0.01 };
+    return @{};
+}
+
+@interface Runner (Inline)
+- (NSArray<Result *> *)renderInlineOnly:(NSString *)only;
+@end
+
+@implementation Runner (Inline)
+
+- (NSString *)ambientSourceAtRoot:(NSString *)root {
+    NSString *dir = [root stringByAppendingPathComponent:@"Ambient"];
+    NSArray<NSString *> *order = @[@"Scene.metal", @"SGAmbientShared.h", @"Common.metal",
+                                  @"Plates.metal", @"Glass.metal", @"Frame.metal"];
+    NSMutableArray *parts = [NSMutableArray array];
+    for (NSString *file in order) {
+        NSString *text = InlineRead([dir stringByAppendingPathComponent:file]);
+        if (!text) return nil;
+        [parts addObject:text];
+    }
+    return [parts componentsJoinedByString:@"\n"];
+}
+
+- (NSData *)inlineDataForBinding:(NSDictionary *)binding writer:(StructWriter *)writer {
+    NSString *type = binding[@"type"];
+    BOOL pointer = [binding[@"pointer"] boolValue];
+    if (!writer.defs[type]) {
+        // A bare scalar (Cover's `constant float &offset`).
+        NSMutableData *data = [NSMutableData dataWithLength:16];
+        float value = 1.0f;
+        memcpy(data.mutableBytes, &value, sizeof(value));
+        return data;
+    }
+    NSUInteger size = [writer sizeOf:type];
+    if (!size) return nil;
+    NSUInteger count = pointer ? InlineArrayCount(type) : 1;
+    NSMutableData *out = [NSMutableData dataWithLength:size * count];
+    for (NSUInteger i = 0; i < count; i++) {
+        NSMutableData *one = [NSMutableData dataWithLength:size];
+        [writer fill:type into:one values:InlineValues(type)];
+        memcpy((uint8_t *)out.mutableBytes + i * size, one.bytes, size);
+    }
+    return out;
+}
+
+- (InlinePass *)inlinePassForFragment:(NSString *)fragment source:(NSString *)source
+                               writer:(StructWriter *)writer program:(NSString *)program {
+    NSDictionary *sig = InlineSignature(source, fragment);
+    if (!sig || ![sig[@"kind"] isEqualToString:@"fragment"]) return nil;
+    NSString *stageIn = InlineStageInType(sig[@"params"]);
+    NSString *vertex = nil;
+    for (NSString *candidate in InlineFunctionNames(source, @"vertex")) {
+        NSDictionary *vs = InlineSignature(source, candidate);
+        if (stageIn && [vs[@"ret"] isEqualToString:stageIn]) { vertex = candidate; break; }
+    }
+    if (!vertex) return nil;
+
+    NSDictionary *vs = InlineSignature(source, vertex);
+    InlinePass *pass = [InlinePass new];
+    pass.fragment = fragment;
+    pass.vertex = vertex;
+    BOOL instanced = [vs[@"params"] containsString:@"instance_id"];
+    pass.primitive = instanced ? MTLPrimitiveTypeTriangleStrip : MTLPrimitiveTypeTriangle;
+    pass.vertexCount = instanced ? 4 : 3;
+    pass.instanceCount = instanced ? InlineArrayCount(stageIn ?: @"") : 1;
+
+    NSMutableDictionary *vb = [NSMutableDictionary dictionary], *fb = [NSMutableDictionary dictionary];
+    for (NSNumber *index in InlineBufferBindings(vs[@"params"]))
+        vb[index] = [self inlineDataForBinding:InlineBufferBindings(vs[@"params"])[index] writer:writer];
+    for (NSNumber *index in InlineBufferBindings(sig[@"params"]))
+        fb[index] = [self inlineDataForBinding:InlineBufferBindings(sig[@"params"])[index] writer:writer];
+    pass.vertexBuffers = vb;
+    pass.fragmentBuffers = fb;
+
+    NSMutableDictionary *textures = [NSMutableDictionary dictionary];
+    NSDictionary *ftex = InlineTextureBindings(sig[@"params"]);
+    for (NSNumber *slot in ftex)
+        textures[slot] = InlineTextureKey(program, slot.unsignedIntegerValue);
+    pass.textures = textures;
+    if (getenv("CHROMA_DEBUG_INLINE")) {
+        fprintf(stderr, "  %s params: [%s] [%s]\n", program.UTF8String,
+                [vs[@"params"] UTF8String], [sig[@"params"] UTF8String]);
+        fprintf(stderr, "  %s: %s + %s, %lu verts x %lu, vb=", program.UTF8String,
+                vertex.UTF8String, fragment.UTF8String,
+                (unsigned long)pass.vertexCount, (unsigned long)pass.instanceCount);
+        for (NSNumber *i in vb) fprintf(stderr, "%s:%lu ", i.stringValue.UTF8String,
+                                      (unsigned long)[(NSData *)vb[i] length]);
+        fprintf(stderr, "fb=");
+        for (NSNumber *i in fb) fprintf(stderr, "%s:%lu ", i.stringValue.UTF8String,
+                                      (unsigned long)[(NSData *)fb[i] length]);
+        fprintf(stderr, "tex=");
+        for (NSNumber *i in textures) fprintf(stderr, "%s:%s ", i.stringValue.UTF8String,
+                                             [(NSString *)textures[i] UTF8String]);
+        fprintf(stderr, "\n");
+        for (NSNumber *i in vb) {
+            NSData *d = vb[i];
+            const float *fp = d.bytes;
+            fprintf(stderr, "    vbuf[%s] =", i.stringValue.UTF8String);
+            for (NSUInteger k = 0; k < d.length / 4 && k < 24; k++) fprintf(stderr, " %.3f", fp[k]);
+            fprintf(stderr, "\n");
+        }
+        for (NSNumber *i in fb) {
+            NSData *d = fb[i];
+            const float *fp = d.bytes;
+            fprintf(stderr, "    fbuf[%s] =", i.stringValue.UTF8String);
+            for (NSUInteger k = 0; k < d.length / 4 && k < 24; k++) fprintf(stderr, " %.3f", fp[k]);
+            fprintf(stderr, "\n");
+        }
+    }
+    return pass;
+}
+
+- (void)runInlinePass:(Result *)result pass:(InlinePass *)pass source:(NSString *)source {
+    id<MTLFunction> vf = [self.library newFunctionWithName:pass.vertex];
+    id<MTLFunction> ff = [self.library newFunctionWithName:pass.fragment];
+    if (!vf || !ff) { result.error = @"entry point not found"; return; }
+
+    // A fragment that returns one float (the water map's height) needs a single-channel target.
+    NSString *ret = InlineSignature(source, pass.fragment)[@"ret"];
+    BOOL single = [ret isEqualToString:@"float"] || [ret isEqualToString:@"half"];
+    MTLPixelFormat format = single ? MTLPixelFormatR32Float : MTLPixelFormatRGBA8Unorm;
+
+    MTLRenderPipelineDescriptor *pd = [MTLRenderPipelineDescriptor new];
+    pd.vertexFunction = vf;
+    pd.fragmentFunction = ff;
+    pd.colorAttachments[0].pixelFormat = format;
+    NSError *error = nil;
+    id<MTLRenderPipelineState> pso = [self.device newRenderPipelineStateWithDescriptor:pd error:&error];
+    if (!pso) { result.error = error.localizedDescription ?: @"pipeline failed"; return; }
+
+    MTLTextureDescriptor *td = [MTLTextureDescriptor texture2DDescriptorWithPixelFormat:format
+                                                                                 width:kSize height:kSize mipmapped:NO];
+    td.usage = MTLTextureUsageRenderTarget;
+    td.storageMode = MTLStorageModePrivate;
+    id<MTLTexture> target = [self.device newTextureWithDescriptor:td];
+    id<MTLBuffer> readback = [self.device newBufferWithLength:(NSUInteger)kSize * kSize * 4
+                                                     options:MTLResourceStorageModeShared];
+
+    MTLRenderPassDescriptor *rp = [MTLRenderPassDescriptor renderPassDescriptor];
+    rp.colorAttachments[0].texture = target;
+    rp.colorAttachments[0].loadAction = MTLLoadActionClear;
+    rp.colorAttachments[0].storeAction = MTLStoreActionStore;
+    rp.colorAttachments[0].clearColor = getenv("CHROMA_DEBUG_CLEAR")
+        ? MTLClearColorMake(0, 1, 0, 1) : MTLClearColorMake(0, 0, 0, 0);
+
+    id<MTLCommandBuffer> cb = [self.queue commandBuffer];
+    id<MTLRenderCommandEncoder> enc = [cb renderCommandEncoderWithDescriptor:rp];
+    [enc setRenderPipelineState:pso];
+    for (NSNumber *index in pass.vertexBuffers) {
+        NSData *data = pass.vertexBuffers[index];
+        if (data.length) [enc setVertexBytes:data.bytes length:data.length atIndex:index.unsignedIntegerValue];
+    }
+    for (NSNumber *index in pass.fragmentBuffers) {
+        NSData *data = pass.fragmentBuffers[index];
+        if (data.length) [enc setFragmentBytes:data.bytes length:data.length atIndex:index.unsignedIntegerValue];
+    }
+    for (NSNumber *slot in pass.textures) {
+        id<MTLTexture> tex = self.textures[pass.textures[slot]];
+        if (!tex) continue;
+        [enc setFragmentTexture:tex atIndex:slot.unsignedIntegerValue];
+        [enc setVertexTexture:tex atIndex:slot.unsignedIntegerValue];
+    }
+    [enc drawPrimitives:pass.primitive vertexStart:0 vertexCount:pass.vertexCount
+          instanceCount:pass.instanceCount];
+    [enc endEncoding];
+
+    id<MTLBlitCommandEncoder> blit = [cb blitCommandEncoder];
+    [blit copyFromTexture:target sourceSlice:0 sourceLevel:0 sourceOrigin:MTLOriginMake(0, 0, 0)
+               sourceSize:MTLSizeMake(kSize, kSize, 1) toBuffer:readback destinationOffset:0
+              destinationBytesPerRow:(NSUInteger)kSize * 4 destinationBytesPerImage:(NSUInteger)kSize * kSize * 4];
+    [blit endEncoding];
+    [cb commit];
+    [cb waitUntilCompleted];
+    if (cb.error) { result.error = cb.error.localizedDescription ?: @"command buffer failed"; return; }
+
+    uint8_t *rgba = calloc((size_t)kSize * kSize * 4, 1);
+    if (single) {
+        const float *fp = readback.contents;
+        for (NSUInteger i = 0; i < (NSUInteger)kSize * kSize; i++) {
+            float v = fminf(fmaxf(fp[i], 0.0f), 1.0f);
+            uint8_t b = (uint8_t)(v * 255.0f + 0.5f);
+            rgba[i * 4] = b; rgba[i * 4 + 1] = b; rgba[i * 4 + 2] = b; rgba[i * 4 + 3] = 255;
+        }
+    } else {
+        memcpy(rgba, readback.contents, (size_t)kSize * kSize * 4);
+    }
+    NSUInteger nonBlack = 0;
+    double sum = 0;
+    for (NSUInteger i = 0; i < (NSUInteger)kSize * kSize; i++) {
+        uint8_t r = rgba[i * 4], g = rgba[i * 4 + 1], b = rgba[i * 4 + 2];
+        if (r > 3 || g > 3 || b > 3) nonBlack++;
+        sum += (0.2126 * r + 0.7152 * g + 0.0722 * b) / 255.0;
+    }
+    result.nonBlack = (double)nonBlack / (kSize * kSize);
+    result.mean = sum / (kSize * kSize);
+    result.rendered = YES;
+    if (!WritePNG(result.file, rgba, kSize, kSize)) result.error = @"PNG write failed";
+    free(rgba);
+}
+
+- (NSString *)inlinePrimaryPass:(NSString *)program {
+    if ([program isEqualToString:@"GlassMark"]) return @"glass_fragment";
+    if ([program isEqualToString:@"GlassLayers"]) return @"mark_fragment";
+    if ([program isEqualToString:@"Ambient"]) return @"sgaComposite";
+    if ([program isEqualToString:@"Card"]) return @"pass_fragment";
+    if ([program isEqualToString:@"Disc"]) return @"disc_fragment";
+    if ([program isEqualToString:@"Cover"]) return @"backdrop";
+    if ([program isEqualToString:@"Sprite"]) return @"spriteFragment";
+    if ([program isEqualToString:@"Host"]) return @"chromaHostCopy";
+    if ([program isEqualToString:@"Present"]) return @"chromaPresentFragment";
+    return nil;
+}
+
+- (NSArray<Result *> *)renderInlineProgram:(NSDictionary *)program root:(NSString *)root {
+    NSString *name = program[@"name"];
+    NSString *source = [name isEqualToString:@"Ambient"]
+        ? [self ambientSourceAtRoot:root]
+        : InlineRead([root stringByAppendingPathComponent:program[@"file"]]);
+    if (!source) {
+        Result *r = [Result new];
+        r.shader = [@"inline-" stringByAppendingString:name];
+        r.pass = @"main";
+        r.error = @"cannot read source";
+        return @[r];
+    }
+
+    MTLLanguageVersion tried[2] = {MTLLanguageVersion2_0, MTLLanguageVersion2_4};
+    id<MTLLibrary> library = nil;
+    NSError *error = nil;
+    NSString *note = nil;
+    for (int attempt = 0; attempt < 2 && !library; attempt++) {
+        MTLCompileOptions *options = [MTLCompileOptions new];
+        options.languageVersion = tried[attempt];
+        error = nil;
+        library = [self.device newLibraryWithSource:source options:options error:&error];
+        if (library && attempt > 0) note = @"compiled only with metal2.4";
+    }
+    if (!library) {
+        Result *r = [Result new];
+        r.shader = [@"inline-" stringByAppendingString:name];
+        r.pass = @"main";
+        r.error = error.localizedDescription ?: @"compile failed";
+        return @[r];
+    }
+    self.library = library;
+
+    StructWriter *writer = [StructWriter new];
+    writer.defs = ParseStructs(source);
+    writer.memo = [NSMutableDictionary dictionary];
+
+    NSMutableArray<NSString *> *fragments = [NSMutableArray array];
+    NSString *primary = [self inlinePrimaryPass:name];
+    if (primary) [fragments addObject:primary];
+    NSArray *listed = program[@"entries"];
+    if (listed.count) {
+        for (NSString *entry in listed) {
+            NSDictionary *sig = InlineSignature(source, entry);
+            if (sig && [sig[@"kind"] isEqualToString:@"fragment"] && ![fragments containsObject:entry])
+                [fragments addObject:entry];
+        }
+    } else {
+        for (NSString *entry in InlineFunctionNames(source, @"fragment"))
+            if (![fragments containsObject:entry]) [fragments addObject:entry];
+    }
+
+    NSMutableArray<Result *> *results = [NSMutableArray array];
+    BOOL reportedPrimary = NO;
+    for (NSString *fragment in fragments) {
+        InlinePass *pass = [self inlinePassForFragment:fragment source:source writer:writer program:name];
+        Result *r = [Result new];
+        r.shader = [@"inline-" stringByAppendingString:name];
+        r.pass = fragment;
+        if (!pass) {
+            r.error = @"no matching vertex entry point";
+            [results addObject:r];
+            continue;
+        }
+        BOOL isPrimary = [fragment isEqualToString:primary] || (!reportedPrimary && primary == nil);
+        if (isPrimary) reportedPrimary = YES;
+        r.compiled = YES;
+        r.file = [gOutDir stringByAppendingPathComponent:
+            [NSString stringWithFormat:@"inline-%@%@.png", name,
+                isPrimary ? @"" : [@"-" stringByAppendingString:fragment]]];
+        if (isPrimary && note) r.error = note;
+        [self runInlinePass:r pass:pass source:source];
+        [results addObject:r];
+    }
+    return results;
+}
+
+- (NSArray<Result *> *)renderInlineOnly:(NSString *)only {
+    NSString *root = [gRoot stringByAppendingPathComponent:@"tweak/Resources/Chroma/Shaders/Inline"];
+    NSData *data = [NSData dataWithContentsOfFile:[root stringByAppendingPathComponent:@"manifest.json"]];
+    NSDictionary *manifest = data ? [NSJSONSerialization JSONObjectWithData:data options:0 error:NULL] : nil;
+    NSMutableArray *programs = [NSMutableArray array];
+    for (NSDictionary *entry in manifest[@"shaders"]) {
+        if ([entry[@"area"] isEqualToString:@"ambient"]) continue;   // the composed program below
+        if (![entry[@"entryPoints"] count]) continue;
+        [programs addObject:@{ @"name": entry[@"name"], @"file": entry[@"file"],
+                               @"entries": entry[@"entryPoints"] }];
+    }
+    [programs addObject:@{ @"name": @"Ambient", @"file": @"", @"entries": @[] }];
+
+    NSMutableArray<Result *> *results = [NSMutableArray array];
+    for (NSDictionary *program in programs) {
+        if (only && ![program[@"name"] isEqualToString:only]) continue;
+        [results addObjectsFromArray:[self renderInlineProgram:program root:root]];
+        self.library = nil;
+    }
+    return results;
+}
+
+@end
+
+// ---------------------------------------------------------------------------
+// Mark 8: main
 // ---------------------------------------------------------------------------
 
 static NSString *RepoRoot(void) {
@@ -1000,19 +1626,34 @@ static NSString *RepoRoot(void) {
     return [[NSFileManager defaultManager] currentDirectoryPath];
 }
 
+static NSString *AbsolutePath(NSString *path) {
+    if (path.isAbsolutePath) return path;
+    return [[[NSFileManager defaultManager] currentDirectoryPath] stringByAppendingPathComponent:path];
+}
+
 int main(int argc, const char *argv[]) {
     @autoreleasepool {
         gRoot = RepoRoot();
-        gOutDir = [gRoot stringByAppendingPathComponent:@"harness/shaders/out"];
+        NSString *only = nil, *dir = nil, *outDir = nil;
+        BOOL inlineMode = NO;
+        NSString *onlyInline = nil;
+        for (int i = 1; i < argc; i++) {
+            if (strcmp(argv[i], "--only") == 0 && i + 1 < argc) only = @(argv[++i]);
+            else if (strcmp(argv[i], "--inline") == 0) inlineMode = YES;
+            else if (strcmp(argv[i], "--only-inline") == 0 && i + 1 < argc) onlyInline = @(argv[++i]);
+            else if (strcmp(argv[i], "--dir") == 0 && i + 1 < argc) dir = @(argv[++i]);
+            else if (strcmp(argv[i], "--out") == 0 && i + 1 < argc) outDir = @(argv[++i]);
+        }
+        // --dir renders another Shaders directory (with its own manifest) into --out,
+        // so a rewrite can be compared against the reference without touching it.
+        gShaderDir = dir ? AbsolutePath(dir)
+            : [gRoot stringByAppendingPathComponent:@"tweak/Resources/Chroma/Shaders"];
+        gOutDir = outDir ? AbsolutePath(outDir)
+            : [gRoot stringByAppendingPathComponent:@"harness/shaders/out"];
         [[NSFileManager defaultManager] createDirectoryAtPath:gOutDir withIntermediateDirectories:YES attributes:nil error:NULL];
         gVariants = [NSMutableArray array];
 
-        NSString *only = nil;
-        for (int i = 1; i < argc; i++) {
-            if (strcmp(argv[i], "--only") == 0 && i + 1 < argc) only = @(argv[++i]);
-        }
-
-        NSString *manifestPath = [gRoot stringByAppendingPathComponent:@"tweak/Resources/Chroma/Shaders/manifest.json"];
+        NSString *manifestPath = [gShaderDir stringByAppendingPathComponent:@"manifest.json"];
         NSData *manifestData = [NSData dataWithContentsOfFile:manifestPath];
         NSDictionary *manifest = manifestData ? [NSJSONSerialization JSONObjectWithData:manifestData options:0 error:NULL] : nil;
         NSArray *entries = manifest[@"shaders"];
@@ -1027,6 +1668,24 @@ int main(int argc, const char *argv[]) {
             return 1;
         }
         runner.textures = [runner makeTextures];
+
+        if (inlineMode || onlyInline) {
+            NSArray<Result *> *inlineResults = [runner renderInlineOnly:onlyInline];
+            for (Result *r in inlineResults) printf("%s\n", r.tsv.UTF8String);
+            if (!onlyInline) {
+                NSUInteger total = 0, compiled = 0, rendered = 0, nonBlack = 0;
+                for (Result *r in inlineResults) {
+                    total++;
+                    if (r.compiled) compiled++;
+                    if (r.rendered) rendered++;
+                    if (r.rendered && r.nonBlack > 0) nonBlack++;
+                }
+                fprintf(stderr, "\nINLINE SUMMARY total=%lu compiled=%lu rendered=%lu nonBlack=%lu\n",
+                        (unsigned long)total, (unsigned long)compiled, (unsigned long)rendered,
+                        (unsigned long)nonBlack);
+            }
+            return 0;
+        }
 
         NSMutableArray<Result *> *results = [NSMutableArray array];
         for (NSDictionary *entry in entries) {

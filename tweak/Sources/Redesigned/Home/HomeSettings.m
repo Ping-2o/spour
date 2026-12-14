@@ -32,11 +32,27 @@ static void cycleShelf(void) {
     [NSUserDefaults.standardUserDefaults setObject:shelfKeys()[index] forKey:SGRHomeTopPicksSection];
 }
 
+// The pace the hero's colour changes at: Chroma's three choices.
+static NSArray<NSString *> *speedNames(void) {
+    return @[@"Slow", @"Normal", @"Fast"];
+}
+
+static NSString *speedValue(void) {
+    NSInteger speed = SGInt(SGRHomeSongColorSpeed, 1);
+    return speedNames()[(NSUInteger)MIN(MAX(speed, 0), 2)];
+}
+
+static void cycleSpeed(void) {
+    NSInteger speed = (SGInt(SGRHomeSongColorSpeed, 1) + 1) % 3;
+    [NSUserDefaults.standardUserDefaults setInteger:speed forKey:SGRHomeSongColorSpeed];
+}
+
 UIViewController *SGRHomeSettingsPage(void) {
     SGModPage *page = [[SGModPage alloc] initWithTitle:@"Home" intro:SGRestartNote sections:@[
         SGSection(@"Home", @[
             SGHideRow(@"Podcasts and audiobooks", @"Shelf, episodes and shows off Home", SGRHomeHidePodcasts),
             SGOptionRow(@"Video and playlist previews", @"Keep the preview cards Home sends", SGRHomeShowPreviews),
+            SGOptionRow(@"Song suggestions", @"Keep the suggestions shelf Home sends", SGRHomeShowSuggestions),
             SGHideRow(@"Shortcuts grid", nil, SGRHomeHideShortcuts),
             SGHideRow(@"DJ card", nil, SGRHomeHideDJ),
             SGHideRow(@"Friday shelves", nil, SGRHomeHideFriday),
@@ -47,6 +63,11 @@ UIViewController *SGRHomeSettingsPage(void) {
             SGOptionRow(@"Mirror covers", @"Flip the hero's artwork", SGRHomeMirror),
             SGOptionRow(@"Keep the last shelf", @"Show the old picks while the next loads", SGRHomeSnapshot),
             SGStatActionRow(@"Top picks from", @"Which shelf feeds the hero", ^NSString *{ return shelfValue(); }, ^{ cycleShelf(); }),
+        ]),
+        SGSection(@"Song colours", @[
+            SGOptionRow(@"Song colours on Home", @"The cover's colour behind Top picks", SGRHomeSongColor),
+            SGStatActionRow(@"Movement speed", @"How fast the colour changes", ^NSString *{ return speedValue(); }, ^{ cycleSpeed(); }),
+            SGOptionRow(@"Pulse to the beat", @"Let the colour breathe", SGRHomeSongColorPulse),
         ]),
         SGSection(@"Shortcuts", @[
             SGOptionRow(@"Shortcuts in Liquid Glass", @"Tiles on glass tinted by their covers", SGRHomeGlassShortcuts),

@@ -17,3 +17,14 @@ for n in $(python3 -c "import json;print(' '.join(s['name'] for s in json.load(o
     fi
 done
 echo "wrote $PWD/out/summary.tsv"
+
+# The inline shaders (Inline/manifest.json) plus the composed Ambient program.
+: > out/inline-summary.tsv
+for n in $(python3 -c "import json;m=json.load(open('$root/tweak/Resources/Chroma/Shaders/Inline/manifest.json'));print(' '.join([s['name'] for s in m['shaders'] if s.get('area')!='ambient' and s.get('entryPoints')]+['Ambient']))"); do
+    ./render --only-inline "$n" >> out/inline-summary.tsv
+    status=$?
+    if [ $status -ne 0 ]; then
+        printf 'inline-%s\t-\tno\tno\t0\t0\tcrashed (exit %s)\t-\n' "$n" "$status" >> out/inline-summary.tsv
+    fi
+done
+echo "wrote $PWD/out/inline-summary.tsv"

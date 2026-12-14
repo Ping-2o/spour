@@ -7,6 +7,7 @@
 #import "Core/SGCore.h"
 #import "SGRActionRow.h"
 #import "SGRGlass.h"
+#import "SGRTopBarGlass.h"
 #import "SGRRestyle.h"
 #import "SGRTokens.h"
 #import "SGRAccent.h"
@@ -19,7 +20,7 @@ static const CGFloat kGlyphSide = 44, kCapsuleLead = 4, kCapsuleTrail = 20;
 // The mirrored glyph, the size Spotify draws one inside a 48pt round button.
 static const CGFloat kMirrorGlyph = 24;
 
-static char kCapsuleGlassKey, kMirrorGlassKey;
+static char kCapsuleGlassKey;
 
 // The glyph Spotify's button draws: an image view of the button's own size that nothing hidden is in the
 // way of. `side` is the size to match, 0 for any image view that is showing.
@@ -209,10 +210,10 @@ static BOOL indicatorOn(UIView *button, BOOL *found) {
     CGRect bounds = self.bounds;
     // Until its state is known the button draws nothing: a guess would flash the wrong glyph first.
     if (self.readState && _stateShown < 0) {
-        ((UIView *)objc_getAssociatedObject(self, &kMirrorGlassKey)).hidden = YES;
+        SGRTopBarGlassButton(self).hidden = YES;
         return;
     }
-    SGRGlassInside(self, &kMirrorGlassKey, SGRGlassCircleSize);
+    SGRTopBarGlassButton(self);
     _glyph.frame = CGRectMake(round((bounds.size.width - kMirrorGlyph) / 2), round((bounds.size.height - kMirrorGlyph) / 2),
                               kMirrorGlyph, kMirrorGlyph);
     _download.frame = _glyph.frame;

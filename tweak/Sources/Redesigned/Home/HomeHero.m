@@ -132,9 +132,11 @@ static UIImage *mirrored(UIImage *image) {
 
 #pragma mark - cell
 
+static char kWordsGlassKey;
+
 @interface SGRHomePickCell ()
 @property (nonatomic, strong) SGRHomePickShade *shade;
-@property (nonatomic, strong) UIVisualEffectView *glass;
+@property (nonatomic, strong) UIView *glassHost;
 @property (nonatomic, strong) UIView *words;
 @property (nonatomic, strong) UIImageView *coverView;
 @property (nonatomic, strong) UIImageView *mirrorView;
@@ -169,10 +171,10 @@ static UIImage *mirrored(UIImage *image) {
     _shade.userInteractionEnabled = NO;
     [self.contentView addSubview:_shade];
 
-    _glass = [[UIVisualEffectView alloc] initWithEffect:[UIBlurEffect effectWithStyle:UIBlurEffectStyleSystemUltraThinMaterialDark]];
-    _glass.userInteractionEnabled = NO;
-    _glass.accessibilityElementsHidden = YES;
-    [self.contentView addSubview:_glass];
+    _glassHost = [UIView new];
+    _glassHost.userInteractionEnabled = NO;
+    _glassHost.accessibilityElementsHidden = YES;
+    [self.contentView addSubview:_glassHost];
 
     _words = [UIView new];
     _words.userInteractionEnabled = NO;
@@ -217,7 +219,8 @@ static UIImage *mirrored(UIImage *image) {
                               bounds.size.width - kHeroDefaults.wordsInset * 2, wordsHeight);
     if (!CGRectEqualToRect(_words.frame, words)) _words.frame = words;
     CGRect glass = CGRectInset(words, -kHeroDefaults.wordsInset, -kHeroDefaults.wordsInset / 2);
-    if (!CGRectEqualToRect(_glass.frame, glass)) _glass.frame = glass;
+    if (!CGRectEqualToRect(_glassHost.frame, glass)) _glassHost.frame = glass;
+    SGRGlassRoundedInside(_glassHost, &kWordsGlassKey, _glassHost.bounds.size, SGRRadiusCard);
     CGFloat titleHeight = ceil(_titleLabel.font.lineHeight);
     _titleLabel.frame = CGRectMake(0, 0, words.size.width, titleHeight);
     _subtitleLabel.frame = CGRectMake(0, titleHeight + 2, words.size.width, words.size.height - titleHeight - 2);
@@ -499,15 +502,43 @@ static SGRHomeHero *sharedHero;
     return self.picks[(NSUInteger)self.centered];
 }
 
+// Speed 0 Slow, 1 Normal, 2 Fast: the pace the field's colour takes to change, and the pulse with it.
+static NSTimeInterval fieldDuration(void) {
+    switch (SGInt(SGRHomeSongColorSpeed, 1)) {
+        case 0: return 0.6;
+        case 2: return 0.18;
+        default: return 0.35;
+    }
+}
+
 - (void)paintField {
-    if (!SGFlag(SGRHomeTopPicksColor, YES)) {
+    // songColor takes the place of the colour behind Top picks, so either switch keeps it.
+    if (!SGFlag(SGRHomeTopPicksColor, YES) && !SGFlag(SGRHomeSongColor, NO)) {
         self.field.colors = @[(id)UIColor.clearColor.CGColor, (id)UIColor.clearColor.CGColor];
+        [self.field removeAnimationForKey:@"pulse"];
         return;
     }
     SGRHomePick *pick = [self centeredPick];
     UIColor *color = pick ? [self colorFor:pick] : SGRNeutralField();
     UIColor *top = [SGRFieldColorFor(color) colorWithAlphaComponent:kHeroDefaults.fieldAlpha];
+    [CATransaction begin];
+    [CATransaction setAnimationDuration:fieldDuration()];
     self.field.colors = @[(id)top.CGColor, (id)UIColor.clearColor.CGColor];
+    [CATransaction commit];
+
+    if (SGFlag(SGRHomeSongColorPulse, NO)) {
+        if (![self.field animationForKey:@"pulse"]) {
+            CABasicAnimation *pulse = [CABasicAnimation animationWithKeyPath:@"opacity"];
+            pulse.fromValue = @0.72;
+            pulse.toValue = @1;
+            pulse.duration = fieldDuration() * 2;
+            pulse.autoreverses = YES;
+            pulse.repeatCount = HUGE_VALF;
+            [self.field addAnimation:pulse forKey:@"pulse"];
+        }
+    } else {
+        [self.field removeAnimationForKey:@"pulse"];
+    }
 }
 
 #pragma mark layout

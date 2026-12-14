@@ -194,6 +194,9 @@ static NSArray<UIView *> *placeRoot(UIView *header) {
     if (!trailing.count) return trailing;
 
     CGFloat leading = placeTrailing(header, trailing);
+    // The row's controls on glass, one shape each: Spotify leaves these bare glyphs over the page's
+    // field, and the bar's glass is what the redesign gives every control layer (Kit/SGRTopBarGlass.h).
+    SGRTopBarGlassButtons(trailing);
     CGRect row = SGFrameIn(trailing.firstObject, header);
     layoutTitle(header, spotifyTitle, SGRSideMargin, leading, CGRectGetMidY(row));
     for (UIView *control in trailing) watchRow(control.superview, header, placeRoot);
@@ -215,6 +218,9 @@ static NSArray<UIView *> *placeFolder(UIView *header) {
 
     CGFloat trailingEdge = placed.count ? placeTrailing(header, placed) : header.bounds.size.width - kRowInset;
     if (back) [placed insertObject:back atIndex:0];
+    // Every control of the row on glass, the back button with the rest: it is part of the header's row,
+    // not the system navigation bar.
+    SGRTopBarGlassButtons(placed);
     CGRect rowFrame = SGFrameIn(placed.firstObject, header);
     CGFloat leading = back ? CGRectGetMaxX(rowFrame) + SGRGrid : SGRSideMargin;
     layoutTitle(header, spotifyTitle, leading, trailingEdge, CGRectGetMidY(rowFrame));

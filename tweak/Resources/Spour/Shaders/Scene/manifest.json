@@ -1,0 +1,355 @@
+{
+ "source": "Spour",
+ "note": "Spour's own scene and tab-bar shaders, written from each effect's visual behaviour rather than from another implementation's source. The frame block keeps the port's ABI (buffer 0) and the entry point names the runtime looks up. The params list the constants each shader was tuned to: they are documented here and set in the MSL source, not yet read from paramSlots.",
+ "count": 9,
+ "shaders": [
+  {
+   "name": "SpourNebula",
+   "displayName": "Nebula",
+   "kind": "scene",
+   "fps": 60,
+   "scale": 0.5,
+   "description": "A slow cloud of the cover's colours, stirred by the bass.",
+   "params": [
+    {
+     "identifier": "octaves",
+     "label": "Noise octaves",
+     "type": "number",
+     "default": 5,
+     "min": 1,
+     "max": 8,
+     "step": 1
+    },
+    {
+     "identifier": "warp",
+     "label": "Warp strength",
+     "type": "number",
+     "default": 2.2,
+     "min": 0,
+     "max": 5,
+     "step": 0.1
+    },
+    {
+     "identifier": "vignette",
+     "label": "Vignette",
+     "type": "number",
+     "default": 1.1,
+     "min": 0,
+     "max": 2,
+     "step": 0.05
+    }
+   ]
+  },
+  {
+   "name": "SpourHalo",
+   "displayName": "Halo",
+   "kind": "scene",
+   "fps": 120,
+   "scale": 0.8,
+   "description": "The cover spinning like a record in a ring of sound.",
+   "params": [
+    {
+     "identifier": "rayCount",
+     "label": "Spectrum rays",
+     "type": "number",
+     "default": 40,
+     "min": 8,
+     "max": 96,
+     "step": 1
+    },
+    {
+     "identifier": "discScale",
+     "label": "Disc size",
+     "type": "number",
+     "default": 0.58,
+     "min": 0.2,
+     "max": 1,
+     "step": 0.02
+    },
+    {
+     "identifier": "spin",
+     "label": "Spin",
+     "type": "number",
+     "default": 0.35,
+     "min": 0,
+     "max": 2,
+     "step": 0.05
+    }
+   ]
+  },
+  {
+   "name": "SpourTotality",
+   "displayName": "Totality",
+   "kind": "scene",
+   "fps": 60,
+   "scale": 0.6,
+   "description": "The cover as the Moon in a total eclipse: a corona, prominences and a diamond ring brighter than white on HDR screens.",
+   "params": [
+    {
+     "identifier": "brightness",
+     "label": "Corona brightness",
+     "type": "number",
+     "default": 0.5,
+     "min": 0,
+     "max": 2,
+     "step": 0.05
+    },
+    {
+     "identifier": "diamond",
+     "label": "Diamond ring",
+     "type": "number",
+     "default": 0.5,
+     "min": 0,
+     "max": 2,
+     "step": 0.05
+    },
+    {
+     "identifier": "tint",
+     "label": "Pearl tint",
+     "type": "number",
+     "default": 0.5,
+     "min": 0,
+     "max": 1,
+     "step": 0.05
+    },
+    {
+     "identifier": "drift",
+     "label": "Drift",
+     "type": "number",
+     "default": 0.5,
+     "min": 0,
+     "max": 2,
+     "step": 0.05
+    },
+    {
+     "identifier": "prominences",
+     "label": "Prominences",
+     "type": "number",
+     "default": 0.5,
+     "min": 0,
+     "max": 1,
+     "step": 1
+    },
+    {
+     "identifier": "stars",
+     "label": "Stars",
+     "type": "number",
+     "default": 0.5,
+     "min": 0,
+     "max": 1,
+     "step": 1
+    }
+   ]
+  },
+  {
+   "name": "SpourBarSheen",
+   "displayName": "Sheen",
+   "kind": "bar",
+   "fps": 60,
+   "scale": 0.5,
+   "description": "A sweep of light crosses the glass every four beats and when you pick a tab.",
+   "params": [
+    {
+     "identifier": "bandWidth",
+     "label": "Band width",
+     "type": "number",
+     "default": 16,
+     "min": 2,
+     "max": 48,
+     "step": 1
+    },
+    {
+     "identifier": "sweepSpeed",
+     "label": "Sweep speed",
+     "type": "number",
+     "default": 520,
+     "min": 100,
+     "max": 1200,
+     "step": 10
+    }
+   ]
+  },
+  {
+   "name": "SpourBarMetaballs",
+   "displayName": "Metaballs",
+   "kind": "bar",
+   "fps": 60,
+   "scale": 0.5,
+   "description": "Blobs of the cover's colours drift, merge and split under the glass, lighting its edge on HDR screens.",
+   "params": [
+    {
+     "identifier": "blobCount",
+     "label": "Blobs",
+     "type": "number",
+     "default": 8,
+     "min": 1,
+     "max": 16,
+     "step": 1
+    },
+    {
+     "identifier": "baseRadius",
+     "label": "Blob size",
+     "type": "number",
+     "default": 26,
+     "min": 4,
+     "max": 60,
+     "step": 1
+    }
+   ]
+  },
+  {
+   "name": "SpourBarRipple",
+   "displayName": "Ripple",
+   "kind": "bar",
+   "fps": 60,
+   "scale": 0.5,
+   "description": "Beats ripple out from the cover and a tab you pick, under the glass and along its edge.",
+   "params": [
+    {
+     "identifier": "ringLife",
+     "label": "Ring life (s)",
+     "type": "number",
+     "default": 2.2,
+     "min": 0.5,
+     "max": 5,
+     "step": 0.1
+    },
+    {
+     "identifier": "ringSpeed",
+     "label": "Ring speed",
+     "type": "number",
+     "default": 170,
+     "min": 20,
+     "max": 400,
+     "step": 10
+    }
+   ]
+  },
+  {
+   "name": "SpourCut",
+   "displayName": "Cut",
+   "kind": "scene",
+   "fps": 60,
+   "scale": 0.7,
+   "description": "The lyrics one word at a time, big over the artwork, cut to the singing with colour blocks from the cover.",
+   "params": [
+    {
+     "identifier": "ink",
+     "label": "Ink colour",
+     "type": "color",
+     "default": "#808080"
+    },
+    {
+     "identifier": "shade",
+     "label": "Duotone shade",
+     "type": "number",
+     "default": 0.5,
+     "min": 0,
+     "max": 1,
+     "step": 0.05
+    },
+    {
+     "identifier": "motion",
+     "label": "Motion",
+     "type": "number",
+     "default": 0.5,
+     "min": 0,
+     "max": 1,
+     "step": 0.05
+    },
+    {
+     "identifier": "subtitle",
+     "label": "Subtitle strip",
+     "type": "number",
+     "default": 0.5,
+     "min": 0,
+     "max": 1,
+     "step": 1
+    }
+   ]
+  },
+  {
+   "name": "SpourPoster",
+   "displayName": "Poster",
+   "kind": "scene",
+   "fps": 60,
+   "scale": 0.65,
+   "description": "The lyrics set word by word as a type poster on a halftone print of the cover.",
+   "params": [
+    {
+     "identifier": "halftone",
+     "label": "Halftone print",
+     "type": "number",
+     "default": 0.5,
+     "min": 0,
+     "max": 1,
+     "step": 1
+    },
+    {
+     "identifier": "ink",
+     "label": "Ink",
+     "type": "color",
+     "default": "#808080"
+    },
+    {
+     "identifier": "backdrop",
+     "label": "Backdrop ink",
+     "type": "number",
+     "default": 0.5,
+     "min": 0,
+     "max": 1,
+     "step": 0.05
+    },
+    {
+     "identifier": "ghost",
+     "label": "Ghost weight",
+     "type": "number",
+     "default": 0.5,
+     "min": 0,
+     "max": 1,
+     "step": 0.05
+    }
+   ]
+  },
+  {
+   "name": "SpourBarKitty",
+   "displayName": "Hello Kitty",
+   "kind": "bar",
+   "fps": 60,
+   "scale": 0.75,
+   "description": "Hello Kitty lives on the tab bar: she dances to the song, runs to the tab you pick, dozes off when the music stops and hops when you tap her.",
+   "params": [
+    {
+     "identifier": "outfit",
+     "label": "Outfit colour",
+     "type": "color",
+     "default": "#808080"
+    },
+    {
+     "identifier": "phones",
+     "label": "Headphones colour",
+     "type": "color",
+     "default": "#8033CC"
+    },
+    {
+     "identifier": "kimono",
+     "label": "Kimono",
+     "type": "number",
+     "default": 0,
+     "min": 0,
+     "max": 1,
+     "step": 1
+    },
+    {
+     "identifier": "sleepy",
+     "label": "Sleepiness",
+     "type": "number",
+     "default": 3,
+     "min": 0.5,
+     "max": 12,
+     "step": 0.5
+    }
+   ]
+  }
+ ]
+}

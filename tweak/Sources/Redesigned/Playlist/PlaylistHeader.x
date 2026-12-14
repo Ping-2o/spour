@@ -434,24 +434,20 @@ static SGRHeaderInfo *applyInfo(UIView *block, UIView *headerRoot, UIViewControl
 
 // Find on this page and Sort sit above the cover, shown as the page is pulled down. They stay Spotify's own
 // controls, so the tap opens Spotify's find page; only the grey box becomes glass.
-static void glassUp(UIView *box, const void *key) {
-    CGSize size = box.bounds.size;
-    if (size.width < 1 || size.height < 1) return;
-    if (box.backgroundColor != UIColor.clearColor) box.backgroundColor = UIColor.clearColor;
-    if (box.layer.cornerRadius != size.height / 2) box.layer.cornerRadius = size.height / 2;
-    SGRGlassCapsuleInside(box, key, size, NO);
+static void glassUp(UIView *box) {
+    SGRTopBarGlassBar(box, NO);
 }
 
 static UIView *applyToolbar(UIView *headerRoot) {
-    static char kFieldKey, kSortBoxKey, kFieldGlassKey, kSortGlassKey;
+    static char kFieldKey, kSortBoxKey;
     UIView *toolbar = SGRFindByIdentifier(headerRoot, @"Components.Header.UI.Toolbar.Content", &kToolbarKey);
     if (!toolbar) return nil;
     UIView *field = SGRFindByIdentifier(toolbar, @"Components.Header.UI.Toolbar.SearchField", &kFieldKey);
     // Glass controls off leaves Spotify's own grey boxes: the field and the sort button stay Spotify's
     // controls either way, so only their look changes.
     if (SGFlag(SGRKeyPlaylistGlassControls, YES)) {
-        glassUp(field, &kFieldGlassKey);
-        glassUp(SGRFindByIdentifier(toolbar, @"Components.Header.UI.Toolbar.ButtonContainer", &kSortBoxKey), &kSortGlassKey);
+        glassUp(field);
+        glassUp(SGRFindByIdentifier(toolbar, @"Components.Header.UI.Toolbar.ButtonContainer", &kSortBoxKey));
     }
     static BOOL logged;
     if (!logged && field.window) {

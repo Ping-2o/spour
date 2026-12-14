@@ -69,6 +69,11 @@ MTLPixelFormat SGShaderHDRPixelFormat(void);
 MTLPixelFormat SGShaderIntermediatePixelFormat(void);
 MTLPixelFormat SGShaderPresentPixelFormat(void);
 
+// The directories that may hold Chroma's shaders (each one is a Chroma/Shaders root), in the order
+// they are tried: the app bundle's spotifyglass.bundle first, then beside the dylib, the old
+// jailbroken install paths, then the source tree. Empty when the bundle is nowhere.
+NSArray<NSString *> *SGShaderSearchDirectories(void);
+
 // The byte lengths of the fixed blocks Chroma binds: the background ChromaFrame (304), the lyrics
 // frame block (0x4a0, each shader reads the prefix it declares) and the line block (0xa0). The full
 // block is the largest ChromaFrame any shader declares (the state-keeping bar and scene shaders,

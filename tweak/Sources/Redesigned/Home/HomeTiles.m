@@ -20,7 +20,7 @@
 // How far the cover sits in from the tile's top, bottom and leading edges, and its corners there.
 static const CGFloat kInset = 5, kCoverRadius = 4;
 
-static char kSurfaceKey, kImageKey, kShownKey;
+static char kSurfaceKey, kSurfaceGlassKey, kImageKey, kShownKey;
 
 // Tints already worked out, by the image object while it lives (main thread only).
 static NSMapTable<UIImage *, UIColor *> *tints(void) {
@@ -80,29 +80,31 @@ static UIView *surfaceIn(UIView *tile, UIView *fill) {
     BOOL glass = glassShortcuts();
     UIView *surface = objc_getAssociatedObject(tile, &kSurfaceKey);
     // The switch is read at launch, but a tile built before the first read is not left on the other surface.
-    if (surface && glass != [surface isKindOfClass:UIVisualEffectView.class]) {
+    if (surface && [objc_getAssociatedObject(surface, &kSurfaceGlassKey) boolValue] != glass) {
         [surface removeFromSuperview];
         surface = nil;
         objc_setAssociatedObject(tile, &kSurfaceKey, nil, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
     }
     if (!surface) {
         if (glass) {
-            UIVisualEffectView *effect = [[UIVisualEffectView alloc] initWithEffect:[UIBlurEffect effectWithStyle:UIBlurEffectStyleSystemUltraThinMaterialDark]];
-            effect.userInteractionEnabled = NO;
-            effect.accessibilityElementsHidden = YES;
-            surface = effect;
+            // The shared glass material, cut at the cover radius: a tile is a surface, not a control's circle.
+            surface = SGRGlassRoundedInside(tile, &kSurfaceKey, tile.bounds.size, SGRRadiusCover);
         } else {
             surface = [UIView new];
             surface.userInteractionEnabled = NO;
             surface.accessibilityElementsHidden = YES;
+            objc_setAssociatedObject(tile, &kSurfaceKey, surface, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
         }
+        objc_setAssociatedObject(surface, &kSurfaceGlassKey, @(glass), OBJC_ASSOCIATION_RETAIN_NONATOMIC);
         setSurfaceColor(surface, surfaceColor(untinted()));
-        objc_setAssociatedObject(tile, &kSurfaceKey, surface, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
     }
     if (surface.superview != tile) {
         if (fill) [tile insertSubview:surface aboveSubview:fill];
         else [tile insertSubview:surface atIndex:0];
     }
+    // SGRGlass puts its shape first so a control's glyph is drawn over it; a tile's fill is what it
+    // must cover instead, and the tile's stack stays above both.
+    if (fill && tile.subviews.firstObject == surface) [tile insertSubview:surface aboveSubview:fill];
     if (!CGRectEqualToRect(surface.frame, tile.bounds)) surface.frame = tile.bounds;
     return surface;
 }

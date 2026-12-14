@@ -88,6 +88,13 @@ static BOOL looksPodcast(UIView *content, SGRHomeSectionInfo *info) {
     return NO;
 }
 
+// Chroma's suggestions are a shelf like any other, named by its section key or heading.
+static BOOL looksSuggestion(SGRHomeSectionInfo *info) {
+    if (!info) return NO;
+    NSString *text = [NSString stringWithFormat:@"%@ %@", info.key ?: @"", info.title ?: @""];
+    return [text rangeOfString:@"suggest" options:NSCaseInsensitiveSearch].location != NSNotFound;
+}
+
 static void logOnce(NSString *what) {
     static NSMutableSet<NSString *> *logged;
     if (!logged) logged = [NSMutableSet set];
@@ -135,6 +142,10 @@ static SGRHomeKind kindOf(UIView *content, NSString **rootName) {
     }
     if (SGFlag(SGRHomeHidePodcasts, NO) && looksPodcast(content, info)) {
         logOnce(@"dropped a podcast shelf");
+        return SGRHomeKindDrop;
+    }
+    if (looksSuggestion(info) && !SGFlag(SGRHomeShowSuggestions, NO)) {
+        logOnce(@"dropped a suggestions shelf");
         return SGRHomeKindDrop;
     }
     static Class shelf;

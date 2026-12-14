@@ -1,6 +1,6 @@
 #import "Shared/Ambient/SGAmbientChroma.h"
 #import "Core/SGCore.h"
-#import <dlfcn.h>
+#import "Shared/Shader/SGShaderCatalog.h"
 #import <math.h>
 #import <simd/simd.h>
 
@@ -28,24 +28,11 @@ _Static_assert(sizeof(SGAFrame) == 240, "SGAFrame size");
 // One procedural plate's drawing (SGAPlate).
 typedef struct { simd_float2 size; float aspect; float place; } SGAPlate;
 
-// Where the inline MSL is: the tweak's bundle as Theos installs it, beside the dylib, then the source
-// tree for a run from the repo. SGShaderCatalog resolves the named shaders the same way; these files
-// are not registry entries, so Ambient keeps its own small lookup.
+// Where the inline MSL is: the Chroma/Shaders roots SGShaderCatalog resolves the named shaders
+// from. These files are not registry entries, so Ambient keeps its own small lookup over them.
 static NSString *SGAmbientInlineSource(NSString *name) {
-    NSMutableArray<NSString *> *directories = [NSMutableArray array];
-    for (NSString *root in @[@"/Library/Application Support/spotifyglass/spotifyglass.bundle",
-                            @"/var/jb/Library/Application Support/spotifyglass/spotifyglass.bundle"]) {
-        [directories addObject:[root stringByAppendingPathComponent:@"Chroma/Shaders/Inline"]];
-    }
-    Dl_info info = {0};
-    if (dladdr((const void *)&SGAmbientInlineSource, &info) && info.dli_fname) {
-        NSString *dir = [NSString stringWithUTF8String:info.dli_fname].stringByDeletingLastPathComponent;
-        [directories addObject:[dir stringByAppendingPathComponent:@"spotifyglass.bundle/Chroma/Shaders/Inline"]];
-        [directories addObject:[dir stringByAppendingPathComponent:@"Chroma/Shaders/Inline"]];
-    }
-    [directories addObject:@"tweak/Resources/Chroma/Shaders/Inline"];
-    [directories addObject:@"Resources/Chroma/Shaders/Inline"];
-    for (NSString *directory in directories) {
+    for (NSString *root in SGShaderSearchDirectories()) {
+        NSString *directory = [root stringByAppendingPathComponent:@"Inline"];
         NSString *source = [NSString stringWithContentsOfFile:[directory stringByAppendingPathComponent:name]
                                                      encoding:NSUTF8StringEncoding error:nil];
         if (source.length) return source;

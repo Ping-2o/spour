@@ -118,6 +118,9 @@ static void layoutHeader(UIStackView *row) {
     }
     [row layoutIfNeeded];
 
+    // The avatar is the row's one control left; on glass like the tab bar's and the library's.
+    if (face) SGRTopBarGlassButton(face);
+
     UILabel *title = titleIn(row);
     if (![title.text isEqualToString:text]) {
         title.text = text;

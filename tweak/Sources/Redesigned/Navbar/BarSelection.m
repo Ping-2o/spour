@@ -2,11 +2,28 @@
 // screen's rate, and the lens is a plain glass-coloured view the bar shapes.
 #import "BarSelection.h"
 #import "BarModel.h"
+#import "Redesigned/Kit/SGRTokens.h"
 
-// The lens settles once it is within a tenth of a point of its target and barely moving, so a
-// display link is not left running on a still bar.
-static const double kSGRSelectionRest = 0.1;
-static const double kSGRSelectionStill = 0.5;
+// The spring's numbers, recovered from Chroma 1.3.0's SGRBarSelection
+// (driveTo:damping:response: stores them and tick: integrates them):
+//
+//   omega = 2*pi/response,  acceleration = omega^2*(target-x) - 2*damping*omega*v
+//
+// integrated in one-millisecond steps. A tap or a release runs damping 0.85 over a 0.4 s
+// response; a drag that follows the finger runs damping 0.86 over 0.15 s, so it keeps up.
+// It settles once it is within 0.05 pt of its target and moving slower than 1 pt/s.
+static const double kSGRTapDamping = 0.85;
+static const double kSGRTapResponse = 0.4;
+static const double kSGRDragDamping = 0.86;
+static const double kSGRDragResponse = 0.15;
+static const double kSGRSelectionRest = 0.05;
+static const double kSGRSelectionStill = 1;
+// Chroma's longest integrated step: a stalled frame never makes the spring explode.
+static const double kSGRSelectionStep = 0.001;
+static const double kSGRSelectionCatchUp = 0.5;
+
+// Chroma's magnified lens is 1.16x, and its press swell is (width + extra)/width.
+static const CGFloat kSGRLensMagnify = 1.16;
 
 @interface SGRBarSelection ()
 @property (nonatomic, readwrite) UIView *selectedRow;
@@ -32,6 +49,7 @@ static const double kSGRSelectionStill = 0.5;
     BOOL _driving;
     BOOL _yielded;
     BOOL _riding;
+    BOOL _fading;
     double _x;
     double _vx;
     double _tx;
@@ -49,8 +67,8 @@ static const double kSGRSelectionStill = 0.5;
     selection->_bar = bar;
     selection->_content = content;
     selection->_tabRow = tabRow;
-    selection->_damping = 1;
-    selection->_response = 0.35;
+    selection->_damping = kSGRTapDamping;
+    selection->_response = kSGRTapResponse;
     [selection build];
     return selection;
 }
@@ -122,6 +140,38 @@ static const double kSGRSelectionStill = 0.5;
     _x = CGRectGetMidX(frame);
 }
 
+// Moves the lens, its pill and its plain backing to `x` without touching their size.
+- (void)placeAtX:(double)x {
+    CGRect frame = _lens.frame;
+    frame.origin.x = (CGFloat)(x - frame.size.width / 2);
+    _lens.frame = frame;
+    _pill.frame = frame;
+    _plain.frame = frame;
+}
+
+// Reduce Motion: no spring, the lens fades out at its old place and back in at the new one.
+- (void)crossfadeTo:(CGRect)frame {
+    if (_fading) {
+        [self lensAt:frame];
+        return;
+    }
+    _fading = YES;
+    [UIView animateWithDuration:0.12 delay:0 options:UIViewAnimationOptionAllowUserInteraction | UIViewAnimationOptionBeginFromCurrentState animations:^{
+        self->_lens.alpha = 0;
+        self->_pill.alpha = 0;
+        self->_plain.alpha = 0;
+    } completion:^(BOOL finished) {
+        [self lensAt:frame];
+        [UIView animateWithDuration:0.18 delay:0 options:UIViewAnimationOptionAllowUserInteraction | UIViewAnimationOptionBeginFromCurrentState animations:^{
+            self->_lens.alpha = 1;
+            self->_pill.alpha = 1;
+            self->_plain.alpha = 1;
+        } completion:^(BOOL done) {
+            self->_fading = NO;
+        }];
+    }];
+}
+
 - (void)lensTo:(CGRect)frame {
     [self lensAt:frame];
     _rest = frame;
@@ -129,26 +179,43 @@ static const double kSGRSelectionStill = 0.5;
 }
 
 - (void)restAt:(CGRect)frame {
-    [self restAt:frame from:frame];
+    // Chroma springs from where the lens is, not from where it is going. Passing the target as
+    // both ends was what made a tab change jump.
+    [self restAt:frame from:_lens.frame];
 }
 
 - (void)restAt:(CGRect)frame from:(CGRect)from {
     _rest = frame;
     _tx = CGRectGetMidX(frame);
+    // A finger is on the lens: the drag spring owns it until it is released.
+    if (_lifted && !_unlifting) return;
+    if (_stage.hidden || CGRectIsEmpty(_lens.frame)) {
+        [self lensAt:frame];
+        _vx = 0;
+        return;
+    }
     // Already there: laying the bar out again must not start a spring that has nothing to do.
     if (!_lifted && fabs(_x - _tx) < kSGRSelectionRest && fabs(_vx) < kSGRSelectionStill) {
         [self lensAt:frame];
         return;
     }
-    [self lensAt:from];
-    [self driveTo:_tx damping:_damping response:_response];
+    if (SGRReduceMotion()) {
+        [self crossfadeTo:frame];
+        return;
+    }
+    // Keep the target's size (widths snap, Chroma springs only the centre) but leave the lens
+    // where it is now, so the spring has somewhere to travel from.
+    CGRect start = frame;
+    start.origin.x = (CGFloat)(_x - start.size.width / 2);
+    [self lensAt:start];
+    [self driveTo:_tx damping:kSGRTapDamping response:kSGRTapResponse];
 }
 
 - (void)rideTo:(CGRect)frame {
     _riding = YES;
     _rest = frame;
     _tx = CGRectGetMidX(frame);
-    [self driveTo:_tx damping:_damping response:_response];
+    [self driveTo:_tx damping:kSGRTapDamping response:kSGRTapResponse];
 }
 
 - (void)yield {
@@ -163,8 +230,16 @@ static const double kSGRSelectionStill = 0.5;
 
 - (void)driveTo:(double)x damping:(double)damping response:(double)response {
     _tx = x;
-    _damping = damping > 0 ? damping : 1;
-    _response = response > 0 ? response : 0.35;
+    _damping = damping > 0 ? damping : kSGRTapDamping;
+    _response = response > 0 ? response : kSGRTapResponse;
+    if (SGRReduceMotion()) {
+        _x = x;
+        _vx = 0;
+        [self placeAtX:x];
+        _driving = NO;
+        [self busyChanged];
+        return;
+    }
     _driving = YES;
     [self busyChanged];
     [self linkOn:YES];
@@ -183,31 +258,32 @@ static const double kSGRSelectionStill = 0.5;
 }
 
 - (void)tick:(CADisplayLink *)link {
-    CFTimeInterval now = link.timestamp;
+    // Chroma reads targetTimestamp, the moment this frame is meant to show, not the last one.
+    CFTimeInterval now = link.targetTimestamp;
     if (!_tickAt) {
         _tickAt = now;
         return;
     }
-    double dt = MIN(now - _tickAt, 1.0 / 30.0);
+    double remaining = MIN(now - _tickAt, kSGRSelectionCatchUp);
     _tickAt = now;
-    double omega = 2 * M_PI / _response;
-    double acceleration = -omega * omega * (_x - _tx) - 2 * _damping * omega * _vx;
-    _vx += acceleration * dt;
-    _x += _vx * dt;
+    if (remaining <= 0) return;
 
-    CGRect frame = _lens.frame;
-    frame.origin.x = (CGFloat)(_x - frame.size.width / 2);
-    _lens.frame = frame;
-    _pill.frame = frame;
-    _plain.frame = frame;
+    double omega = 2 * M_PI / _response;
+    double pull = omega * omega;
+    double drag = 2 * _damping * omega;
+    while (remaining > 0) {
+        double step = MIN(remaining, kSGRSelectionStep);
+        double acceleration = pull * (_tx - _x) - drag * _vx;
+        _vx += acceleration * step;
+        _x += _vx * step;
+        remaining -= step;
+    }
+    [self placeAtX:_x];
 
     if (fabs(_x - _tx) < kSGRSelectionRest && fabs(_vx) < kSGRSelectionStill) {
         _x = _tx;
         _vx = 0;
-        frame.origin.x = (CGFloat)(_x - frame.size.width / 2);
-        _lens.frame = frame;
-        _pill.frame = frame;
-        _plain.frame = frame;
+        [self tickRest];
         _driving = NO;
         [self linkOn:NO];
         [self busyChanged];
@@ -218,7 +294,15 @@ static const double kSGRSelectionStill = 0.5;
 
 - (void)magnify:(BOOL)magnify {
     _magnified = magnify;
-    _lens.transform = magnify ? CGAffineTransformMakeScale(1.08, 1.08) : CGAffineTransformIdentity;
+    CGFloat scale = magnify ? kSGRLensMagnify : 1;
+    CGAffineTransform transform = scale == 1 ? CGAffineTransformIdentity : CGAffineTransformMakeScale(scale, scale);
+    if (SGRReduceMotion()) {
+        _lens.transform = transform;
+        return;
+    }
+    [UIView animateWithDuration:0.32 delay:0 usingSpringWithDamping:0.7 initialSpringVelocity:0 options:UIViewAnimationOptionAllowUserInteraction | UIViewAnimationOptionBeginFromCurrentState animations:^{
+        self->_lens.transform = transform;
+    } completion:nil];
 }
 
 - (void)pressAt:(CGRect)frame lifted:(BOOL)lifted jump:(BOOL)jump {
@@ -228,28 +312,21 @@ static const double kSGRSelectionStill = 0.5;
     _unlifting = NO;
     _yielded = NO;
     if (jump) [self lensAt:frame]; else [self lensTo:frame];
-    [self driveTo:CGRectGetMidX(frame) damping:lifted ? 0.72 : 1 response:lifted ? 0.28 : 0.4];
+    [self driveTo:CGRectGetMidX(frame) damping:kSGRTapDamping response:kSGRTapResponse];
     [self busyChanged];
 }
 
 - (void)followX:(double)x lo:(double)lo hi:(double)hi {
     if (!_lifted) return;
     _riding = YES;
-    _tx = MAX(lo, MIN(x, hi));
-    _x += (_tx - _x) * 0.5;
-    _vx = 0;
-    CGRect frame = _lens.frame;
-    frame.origin.x = (CGFloat)(_x - frame.size.width / 2);
-    _lens.frame = frame;
-    _pill.frame = frame;
-    _plain.frame = frame;
     _moves++;
+    [self driveTo:MAX(lo, MIN(x, hi)) damping:kSGRDragDamping response:kSGRDragResponse];
 }
 
 - (void)releaseTo:(CGRect)frame {
     _rest = frame;
     _riding = NO;
-    [self driveTo:CGRectGetMidX(frame) damping:0.86 response:0.34];
+    [self driveTo:CGRectGetMidX(frame) damping:kSGRTapDamping response:kSGRTapResponse];
 }
 
 - (void)unliftTo:(CGRect)frame move:(unsigned long long)move {

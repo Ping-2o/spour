@@ -7,6 +7,7 @@
 //     SGRField.h     the artwork field behind a page
 //     SGRFlow.h      the player's moving field of the artwork's colours
 //     SGRGlass.h     glass inside Spotify's round controls
+//     SGRTopBarGlass.h the glass behind a top bar's controls and under its fields
 //     SGRGlyph.h     bare glyph overlays and glyph buttons
 //     SGRActionRow.h the Play capsule and the stand-in button of a page's action row
 //     SGRDownload.h  Spotify's download state, read, and the glyph drawn for it
@@ -26,6 +27,7 @@
 #import "SGRField.h"
 #import "SGRFlow.h"
 #import "SGRGlass.h"
+#import "SGRTopBarGlass.h"
 #import "SGRGlyph.h"
 #import "SGRActionRow.h"
 #import "SGRDownload.h"

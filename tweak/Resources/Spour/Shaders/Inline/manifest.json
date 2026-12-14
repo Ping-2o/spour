@@ -1,0 +1,72 @@
+{
+ "source": "Spour",
+ "note": "Spour's own rewrites of the inline MSL programs. The entry point names and the uniform blocks keep the port's ABI; the file and helper names are Spour's. The `name` is the program's contract name (the harness and runtime look passes up by it), `spourName` is the source's own name. Rendered through harness/shaders with CHROMA_ROOT pointing at a mirror so no reference file is touched.",
+ "count": 8,
+ "shaders": [
+  {
+   "name": "GlassMark",
+   "spourName": "SpourGlassMark",
+   "kind": "inline",
+   "file": "SpourGlassMark.metal",
+   "entryPoints": ["glass_vertex", "glass_fragment"],
+   "description": "The welcome mark's glass: studio beams on the rims and tops, a tap ripple, glints and flakes, an optional lamp with god rays."
+  },
+  {
+   "name": "Card",
+   "spourName": "SpourCard",
+   "kind": "inline",
+   "file": "SpourCard.metal",
+   "entryPoints": ["pass_vertex", "pass_fragment"],
+   "description": "The Plus membership card: leaning laminate, holographic foil, strip light, slot, clearcoat wear and a printed face."
+  },
+  {
+   "name": "Cover",
+   "spourName": "SpourCover",
+   "kind": "inline",
+   "file": "SpourCover.metal",
+   "entryPoints": ["cover", "tint", "kawase", "blend", "warp", "spin", "spun", "spread", "backdrop"],
+   "description": "The player backdrop: tinted, blurred and spun cover copies, a noise warp between two covers, and the 32-cube grade."
+  },
+  {
+   "name": "Disc",
+   "spourName": "SpourDisc",
+   "kind": "inline",
+   "file": "SpourDisc.metal",
+   "entryPoints": ["disc_vertex", "disc_fragment"],
+   "description": "The disc viewer's vinyl: grooves, printed label, clear rim over the backdrop, and glinting wear."
+  },
+  {
+   "name": "Sprite",
+   "spourName": "SpourSprite",
+   "kind": "inline",
+   "file": "SpourSprite.metal",
+   "entryPoints": ["spriteVertex", "spriteFragment"],
+   "description": "Instanced preview sprites: soft dots, and rings with a bright core and a coloured falloff."
+  },
+  {
+   "name": "Host",
+   "spourName": "SpourHost",
+   "kind": "inline",
+   "file": "SpourHost.metal",
+   "entryPoints": ["chromaHostVertex", "chromaHostCopy"],
+   "description": "The full-screen host triangle and the copy fragment composed passes start from."
+  },
+  {
+   "name": "Present",
+   "spourName": "SpourPresent",
+   "kind": "inline",
+   "file": "SpourPresent.metal",
+   "entryPoints": ["chromaPresentVertex", "chromaPresentFragment"],
+   "description": "The final present triangle: the frame texture read pixel for pixel to the drawable."
+  },
+  {
+   "name": "Ambient",
+   "spourName": "SpourAmbient",
+   "kind": "inline",
+   "area": "ambient",
+   "file": "",
+   "entryPoints": [],
+   "description": "The ambient scene, composed from SpourAmbientScene, Shared, Common, Plates, Glass and Frame: plates, water on the glass, light and weather, the composite and the embers."
+  }
+ ]
+}

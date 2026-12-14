@@ -21,3 +21,6 @@ vendor/*/build/
 
 # Chroma reference assets are kept locally only, never committed
 tweak/Resources/Chroma/
+
+# Chroma reference renders are kept locally only
+harness/shaders/out/

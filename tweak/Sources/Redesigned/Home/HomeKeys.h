@@ -2,8 +2,8 @@
 // them, and a key is spelled once. Every one starts with "spotifyglass.redesign.home.".
 //
 // Chroma's Home also has keys for the colour behind Top picks (songColor, songColorLibrary,
-// songColorSpeed, songColorPulse), which the hero reads through topPicksColor. They belong to classes
-// that need a device to place (see the Home port notes), so this build does not read them yet.
+// songColorSpeed, songColorPulse). The hero reads songColor, its speed and its pulse; songColorLibrary
+// is the Library's key and is read there, not here.
 #import <Foundation/Foundation.h>
 
 // Podcasts, episodes and audiobooks out of Home (HomeSections.x).
@@ -13,6 +13,8 @@
 
 // Video and playlist previews kept rather than dropped (HomeSections.x): off by default.
 #define SGRHomeShowPreviews @"spotifyglass.redesign.home.showPreviews"
+// Song suggestions kept rather than dropped (HomeSections.x): off by default, as Chroma has it.
+#define SGRHomeShowSuggestions @"spotifyglass.redesign.home.showSuggestions"
 
 // The shortcuts grid, the DJ and the Friday shelves (HomeSections.x, HomeFriday.m).
 #define SGRHomeHideShortcuts @"spotifyglass.redesign.home.hideShortcuts"
@@ -31,3 +33,10 @@
 #define SGRHomeTopPicksSections @"spotifyglass.redesign.home.topPicksSections"
 #define SGRHomeMirror @"spotifyglass.redesign.home.mirror"
 #define SGRHomeSnapshot @"spotifyglass.redesign.home.snapshot"
+
+// Song colours (HomeHero.m): the cover's colour behind the hero, the pace it changes at (0 Slow,
+// 1 Normal, 2 Fast) and whether it breathes. songColor takes the place of topPicksColor, as in
+// Chroma; the Library's key is the Library's, not Home's.
+#define SGRHomeSongColor @"spotifyglass.redesign.home.songColor"
+#define SGRHomeSongColorSpeed @"spotifyglass.redesign.home.songColorSpeed"
+#define SGRHomeSongColorPulse @"spotifyglass.redesign.home.songColorPulse"

@@ -19,6 +19,12 @@ cd harness/shaders
 `CHROMA_ROOT` overrides the repository root; otherwise `render` walks up from
 the current directory to find `tweak/Resources/Chroma/Shaders/manifest.json`.
 
+Inline shaders: `./render --inline` renders every program in
+`tweak/Resources/Chroma/Shaders/Inline/manifest.json` (GlassMark, GlassLayers, Card,
+Disc, Cover, Sprite, Host, Present) plus the composed Ambient program;
+`./render --only-inline Cover` renders one. `run.sh` also writes
+`out/inline-summary.tsv`.
+
 Requires a Metal-capable Mac (Apple silicon or a Metal GPU) and Xcode's command
 line tools (`xcrun clang`).
 
@@ -66,6 +72,8 @@ mean luminance, error, file.
 - `CHROMA_DEBUG_LAYOUT=1` prints every parsed struct field and offset.
 - `CHROMA_DEBUG_CLEAR=1` clears the render target to green, to tell "drew
   black" from "did not draw".
+- `CHROMA_DEBUG_INLINE=1` prints each inline pass's entry points, vertex count,
+  bound buffers and texture slots.
 
 ## Known results (see the 83-shader-render report)
 

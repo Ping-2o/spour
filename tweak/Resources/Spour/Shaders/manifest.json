@@ -1,0 +1,48 @@
+{
+ "source": "Spour",
+ "note": "Spour's own shaders, written from each effect's visual behaviour rather than from another implementation's source. The frame and line blocks keep the port's ABI (buffer 0, and buffer 1 on the lyrics line pass) and the entry point names the runtime looks up. The params list the constants each shader was tuned to: they are documented here and set in the MSL source, not yet read from paramSlots.",
+ "count": 3,
+ "shaders": [
+  {
+   "name": "SpourBars",
+   "displayName": "Bars",
+   "kind": "scene",
+   "fps": 120,
+   "scale": 0.8,
+   "description": "A spectrum of rounded bars on a mirrored floor, a waveform thread running across them.",
+   "params": [
+    { "identifier": "columns", "label": "Spectrum columns", "type": "number", "default": 32, "min": 8, "max": 64, "step": 1 },
+    { "identifier": "curve", "label": "Spectrum curve", "type": "number", "default": 1.15, "min": 0.5, "max": 2, "step": 0.05 },
+    { "identifier": "barWidth", "label": "Bar width", "type": "number", "default": 0.34, "min": 0.1, "max": 1, "step": 0.02 },
+    { "identifier": "heightScale", "label": "Bar height", "type": "number", "default": 1.55, "min": 0.5, "max": 3, "step": 0.05 },
+    { "identifier": "mirrorFade", "label": "Mirror strength", "type": "number", "default": 0.28, "min": 0, "max": 1, "step": 0.02 }
+   ]
+  },
+  {
+   "name": "SpourBarWaveform",
+   "displayName": "Waveform",
+   "kind": "bar",
+   "fps": 60,
+   "scale": 0.5,
+   "description": "One oscilloscope thread through the tab-bar capsule and on across the tab islands.",
+   "params": [
+    { "identifier": "capsuleAmplitude", "label": "Capsule wave", "type": "number", "default": 0.36, "min": 0, "max": 1, "step": 0.02 },
+    { "identifier": "islandAmplitude", "label": "Island wave", "type": "number", "default": 0.3, "min": 0, "max": 1, "step": 0.02 },
+    { "identifier": "strandFalloff", "label": "Strand falloff", "type": "number", "default": 0.9, "min": 0.1, "max": 4, "step": 0.05 },
+    { "identifier": "alpha", "label": "Glass alpha", "type": "number", "default": 0.15, "min": 0, "max": 1, "step": 0.01 }
+   ]
+  },
+  {
+   "name": "SpourLyricsLines",
+   "displayName": "Lyrics Lines",
+   "kind": "contract",
+   "fps": null,
+   "scale": null,
+   "description": "One line of lyrics glyphs, its glow following the word being sung.",
+   "params": [
+    { "identifier": "inkWeight", "label": "Ink weight", "type": "number", "default": 1, "min": 0, "max": 1, "step": 0.05 },
+    { "identifier": "glowWeight", "label": "Glow weight", "type": "number", "default": 1, "min": 0, "max": 1, "step": 0.05 }
+   ]
+  }
+ ]
+}

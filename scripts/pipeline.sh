@@ -153,6 +153,23 @@ if [ -z "$GROUPS_LINE" ] || [ -z "$TWEAK_LINE" ] || [ "$GROUPS_LINE" -ge "$TWEAK
   exit 1
 fi
 
+# The tweak's resources (Chroma's Metal sources and the two manifests) travel in spotifyglass.bundle.
+# cyan unpacks a deb's *.bundle into the app bundle's root, but do not trust that silently: without
+# the bundle the app draws no shaders at all, so assert both manifests and add the bundle if missing.
+SHADER_BUNDLE="${APP_DIR}spotifyglass.bundle"
+if ! unzip -l "$OUT" "${SHADER_BUNDLE}/Chroma/Shaders/manifest.json" >/dev/null 2>&1 \
+   || ! unzip -l "$OUT" "${SHADER_BUNDLE}/Chroma/Shaders/Inline/manifest.json" >/dev/null 2>&1; then
+  echo "==> the shader bundle is missing from the app: adding it"
+  STAGE="$(mktemp -d)"
+  mkdir -p "$STAGE/${SHADER_BUNDLE}"
+  cp -R "$ROOT/tweak/Resources/." "$STAGE/${SHADER_BUNDLE}/"
+  OUT_ABS="$(cd "$(dirname "$OUT")" && pwd)/$(basename "$OUT")"
+  # Drop a partial copy first: zip updates entries in place but would leave duplicates behind.
+  zip -qd "$OUT_ABS" "${SHADER_BUNDLE}/*" >/dev/null 2>&1 || true
+  (cd "$STAGE" && zip -qr "$OUT_ABS" "${SHADER_BUNDLE}")
+  rm -rf "$STAGE"
+fi
+
 echo "==> loading the App Group shim in the home screen widget"
 WIDGET_BIN="${APP_DIR}PlugIns/WidgetExtension.appex/WidgetExtension"
 if unzip -l "$OUT" "$WIDGET_BIN" >/dev/null 2>&1; then

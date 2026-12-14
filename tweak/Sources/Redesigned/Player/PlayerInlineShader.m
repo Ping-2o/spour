@@ -1,24 +1,13 @@
 #import "PlayerInlineShader.h"
-#import <dlfcn.h>
+#import "Shared/Shader/SGShaderCatalog.h"
 
-// Where the inline MSL is: the tweak's bundle as Theos installs it, beside the dylib, then the
-// source tree for a run from the repo. SGShaderCatalog resolves the named shaders the same way.
+// Where the inline MSL is: the same Chroma/Shaders roots SGShaderCatalog resolves the named
+// shaders from (the app bundle's spotifyglass.bundle first, then beside the dylib, the jailbroken
+// install paths and the source tree).
 NSString *SGRInlineShaderSource(NSString *name) {
     if (!name.length) return nil;
-    NSMutableArray<NSString *> *directories = [NSMutableArray array];
-    for (NSString *root in @[@"/Library/Application Support/spotifyglass/spotifyglass.bundle",
-                            @"/var/jb/Library/Application Support/spotifyglass/spotifyglass.bundle"]) {
-        [directories addObject:[root stringByAppendingPathComponent:@"Chroma/Shaders/Inline"]];
-    }
-    Dl_info info = {0};
-    if (dladdr((const void *)&SGRInlineShaderSource, &info) && info.dli_fname) {
-        NSString *dir = [NSString stringWithUTF8String:info.dli_fname].stringByDeletingLastPathComponent;
-        [directories addObject:[dir stringByAppendingPathComponent:@"spotifyglass.bundle/Chroma/Shaders/Inline"]];
-        [directories addObject:[dir stringByAppendingPathComponent:@"Chroma/Shaders/Inline"]];
-    }
-    [directories addObject:@"tweak/Resources/Chroma/Shaders/Inline"];
-    [directories addObject:@"Resources/Chroma/Shaders/Inline"];
-    for (NSString *directory in directories) {
+    for (NSString *root in SGShaderSearchDirectories()) {
+        NSString *directory = [root stringByAppendingPathComponent:@"Inline"];
         NSString *source = [NSString stringWithContentsOfFile:[directory stringByAppendingPathComponent:name]
                                                      encoding:NSUTF8StringEncoding error:nil];
         if (source.length) return source;

@@ -149,6 +149,18 @@ static UILabel *partLabel(NSString *text, UIFontTextStyle style, UIFontWeight we
     return label;
 }
 
+static char kPlateGlassKey;
+
+// A shelf plate on the same glass a shortcut tile uses when "Shortcuts in Liquid Glass" is on: the
+// cover colour washes over the shared material rather than replacing it.
+static void dressPlate(UIView *view, UIColor *color) {
+    if (!SGFlag(SGRHomeGlassShortcuts, NO)) return;
+    UIView *glass = SGRGlassRoundedInside(view, &kPlateGlassKey, view.bounds.size, SGRRadiusCover);
+    UIColor *tint = [color colorWithAlphaComponent:0.38];
+    if ([glass isKindOfClass:UIVisualEffectView.class]) ((UIVisualEffectView *)glass).contentView.backgroundColor = tint;
+    else glass.backgroundColor = tint;
+}
+
 static UIView *plate(CGFloat width, CGFloat height, UIColor *color, NSString *text) {
     UIView *view = [[UIView alloc] initWithFrame:CGRectMake(0, 0, width, height)];
     view.backgroundColor = color;
@@ -161,6 +173,7 @@ static UIView *plate(CGFloat width, CGFloat height, UIColor *color, NSString *te
         label.lineBreakMode = NSLineBreakByTruncatingTail;
         [view addSubview:label];
     }
+    dressPlate(view, color);
     return view;
 }
 
@@ -204,6 +217,10 @@ static UIView *plate(CGFloat width, CGFloat height, UIColor *color, NSString *te
     }
     if (SGFlag(SGRHomeShowPreviews, NO)) {
         y = [self shelf:@"Video previews" at:y width:width colors:@[[UIColor colorWithRed:0.16 green:0.28 blue:0.32 alpha:1]] height:88];
+    }
+    if (SGFlag(SGRHomeShowSuggestions, NO)) {
+        y = [self shelf:@"Suggestions" at:y width:width colors:@[[UIColor colorWithRed:0.28 green:0.22 blue:0.34 alpha:1],
+                                                                   [UIColor colorWithRed:0.16 green:0.30 blue:0.30 alpha:1]] height:78];
     }
     y = [self shelf:@"Jump back in" at:y width:width colors:@[[UIColor colorWithRed:0.30 green:0.20 blue:0.24 alpha:1],
                                                               [UIColor colorWithRed:0.18 green:0.30 blue:0.34 alpha:1],

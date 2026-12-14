@@ -19,7 +19,7 @@
 
 #pragma mark - the page
 
-static char kPodcastPageKey, kPodcastTabWatchKey, kPodcastOverlayKey, kPodcastGlassKey,
+static char kPodcastPageKey, kPodcastTabWatchKey, kPodcastOverlayKey,
             kPodcastPicturesKey, kPodcastDimKey, kPodcastSortAnchorKey, kPodcastSortAskKey;
 
 static UIView *SGRPodcastPageViewOf(UIView *view);
@@ -258,15 +258,14 @@ void SGRPodcastHeaderLaidOut(UIViewController *header) {
     // The cover runs to the top of the page: nothing of the header paints a surface over it.
     if (SGEnabled(SGRKeyPodcastFullCover)) root.backgroundColor = UIColor.clearColor;
 
-    // The header's buttons take glass, one pane each, made once per control.
+    // The header's buttons take glass, one shape each (Kit/SGRTopBarGlass.h), made once per control
+    // and kept: the call is idempotent, so a pass after the row changed size moves the shape with it.
     if (SGEnabled(SGRKeyPodcastGlassControls)) {
         SGRPodcastEachView(root, ^(UIView *view) {
             if (![view isKindOfClass:UIControl.class]) return;
             CGSize size = view.bounds.size;
             if (MIN(size.width, size.height) < 28) return;
-            if (objc_getAssociatedObject(view, &kPodcastGlassKey)) return;
-            objc_setAssociatedObject(view, &kPodcastGlassKey, @YES, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
-            SGRGlassInside(view, &kPodcastGlassKey, MIN(size.width, size.height));
+            SGRTopBarGlassButton(view);
         });
     }
 }

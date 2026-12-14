@@ -1,7 +1,19 @@
 // Home redesign: the header the way the Music app has it. The filter pills (All, Music, Podcasts) go and
 // a large title takes their place at the leading edge; the avatar that opens the side drawer moves to the
-// trailing edge; the scrim Spotify lays behind the header goes too, the soft scroll edge (Kit/SGREdgeEffect.x)
-// being what keeps the title clear of the page scrolling under it, as on every other redesigned page.
+// trailing edge with a filter button beside it; the scrim Spotify lays behind the header goes too, the soft
+// scroll edge (Kit/SGREdgeEffect.x) being what keeps the title clear of the page scrolling under it, as on
+// every other redesigned page.
+//
+// Chroma's header is this shape: its preview draws "redesign.home.header.title" ("Home") and a
+// "redesign.home.header.filter.button" carrying the SF Symbol "line.3.horizontal.decrease", and its
+// strings name the three feed chips "home-feed-default", "home-feed-music-chip" and
+// "home-feed-podcasts-chip". The filter button below opens a menu of those three and taps the pill
+// Spotify already has, so the feed changes as it does from the pill itself. Its default is no filter
+// hidden: spotifyglass.hide.homePills is read with a NO default (mov x2, #0 at Chroma 0x1ccf48).
+//
+// Both top buttons are glass: the avatar is a 40pt glass circle inside Spotify's 32x34 face container
+// and the filter is a 36pt glass circle inside its own button (SGRGlassInside). Glass takes the
+// appearance it inherits, so both are forced dark like every pane outside Spotify's navigation stacks.
 //
 // Tree (trees/clean/home/10.txt:3018-3051): FunkisViewController's view holds a 402x112 UIView around
 // Reprise_LiquidGlassKit LiquidGlass.GradientView (the scrim) and, at {0, 62}, an
@@ -26,7 +38,13 @@
 static const NSUInteger kTitleTries = 8;
 
 static char kTitleKey, kTabKey;
+static char kAvatarGlassKey, kFilterGlassKey, kFilterButtonKey, kFilterMenuKey;
 static NSString *sg_tabName;
+
+// The three chips the filter button offers, as Chroma names them.
+static NSString *const kPillAll = @"home-feed-default";
+static NSString *const kPillMusic = @"home-feed-music-chip";
+static NSString *const kPillPodcasts = @"home-feed-podcasts-chip";
 
 static void vanish(UIView *view) {
     if (!view) return;
@@ -98,6 +116,75 @@ static BOOL findHeader(UIView *view) {
     return NO;
 }
 
+// The pill Spotify keeps for a kind: its identifier first, its label as a fallback.
+static UIControl *pillIn(UIView *header, NSString *identifier, NSString *title) {
+    __block UIControl *named = nil, *titled = nil;
+    SGForEachView(header, ^(UIView *v) {
+        if (![v isKindOfClass:UIControl.class]) return;
+        if ([v.accessibilityIdentifier isEqualToString:identifier]) named = (UIControl *)v;
+        if (!titled) {
+            __block NSString *text = nil;
+            SGForEachView(v, ^(UIView *inner) {
+                if (!text && [inner isKindOfClass:UILabel.class]) text = ((UILabel *)inner).text;
+            });
+            if ([text isEqualToString:title]) titled = (UIControl *)v;
+        }
+    });
+    return named ?: titled;
+}
+
+static BOOL pillSelected(UIView *header, NSString *identifier) {
+    UIControl *pill = pillIn(header, identifier, nil);
+    return pill.isSelected;
+}
+
+static void tapPill(UIView *header, NSString *identifier, NSString *title) {
+    UIControl *pill = pillIn(header, identifier, title);
+    if (!pill) return;
+    [pill sendActionsForControlEvents:UIControlEventTouchUpInside];
+    SGLog(@"redesign home: filter tapped %@", title);
+}
+
+// The filter button's menu, rebuilt only when which pill is selected changes: a menu assigned on every
+// layout pass would close while it is open.
+static void updateMenu(UIView *header, UIButton *button) {
+    NSUInteger selected = 0;
+    if (pillSelected(header, kPillMusic)) selected = 1;
+    else if (pillSelected(header, kPillPodcasts)) selected = 2;
+    NSNumber *signature = @(selected);
+    if ([objc_getAssociatedObject(button, &kFilterMenuKey) isEqual:signature]) return;
+    objc_setAssociatedObject(button, &kFilterMenuKey, signature, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+
+    NSArray<NSString *> *titles = @[@"All", @"Music", @"Podcasts"];
+    NSArray<NSString *> *ids = @[kPillAll, kPillMusic, kPillPodcasts];
+    NSMutableArray<UIAction *> *actions = [NSMutableArray array];
+    __weak UIView *weakHeader = header;
+    for (NSUInteger i = 0; i < titles.count; i++) {
+        UIAction *action = [UIAction actionWithTitle:titles[i] image:nil identifier:nil handler:^(UIAction *chosen) {
+            UIView *strongHeader = weakHeader;
+            if (strongHeader) tapPill(strongHeader, ids[i], titles[i]);
+        }];
+        action.state = i == selected ? UIMenuElementStateOn : UIMenuElementStateOff;
+        [actions addObject:action];
+    }
+    button.menu = [UIMenu menuWithTitle:@"" children:actions];
+}
+
+static UIButton *filterButtonIn(UIView *header) {
+    UIButton *button = objc_getAssociatedObject(header, &kFilterButtonKey);
+    if (button) return button;
+    button = [UIButton buttonWithType:UIButtonTypeSystem];
+    button.accessibilityIdentifier = @"redesign.home.header.filter.button";
+    button.accessibilityLabel = @"Filter";
+    [button setImage:[UIImage systemImageNamed:@"line.3.horizontal.decrease"] forState:UIControlStateNormal];
+    button.tintColor = SGRPrimary();
+    button.showsMenuAsPrimaryAction = YES;
+    button.overrideUserInterfaceStyle = UIUserInterfaceStyleDark;
+    objc_setAssociatedObject(header, &kFilterButtonKey, button, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+    [header addSubview:button];
+    return button;
+}
+
 static void layoutHeader(UIViewController *page) {
     UIView *view = page.viewIfLoaded;
     if (!view || !findHeader(view)) return;
@@ -118,6 +205,21 @@ static void layoutHeader(UIViewController *page) {
     }
     [stack layoutIfNeeded];
 
+    // The avatar is a glass circle inside Spotify's face container, which keeps its own avatar and
+    // touch; the circle is the control layer under it and follows it wherever the stack puts it.
+    if (face) SGRGlassInside(face, &kAvatarGlassKey, 40);
+
+    // The filter button sits just before the avatar, with the menu of the three feed kinds, and the
+    // title ends before it rather than under it.
+    UIButton *filter = filterButtonIn(header);
+    updateMenu(header, filter);
+    CGFloat filterSide = 36, gap = SGRGrid;
+    CGRect faceFrame = face ? [stack convertRect:face.frame toView:header] : CGRectNull;
+    CGFloat filterX = CGRectIsNull(faceFrame) ? header.bounds.size.width - SGRSideMargin - filterSide : CGRectGetMinX(faceFrame) - gap - filterSide;
+    CGRect filterFrame = CGRectMake(round(filterX), round(CGRectGetMidY(stack.frame) - filterSide / 2), filterSide, filterSide);
+    if (!CGRectEqualToRect(filter.frame, filterFrame)) filter.frame = filterFrame;
+    SGRGlassInside(filter, &kFilterGlassKey, filterSide);
+
     UILabel *title = titleIn(header);
     NSString *text = tabName(header.window);
     if (![title.text isEqualToString:text]) {
@@ -127,7 +229,7 @@ static void layoutHeader(UIViewController *page) {
     UIFont *font = SGRFont(UIFontTextStyleLargeTitle, UIFontWeightBold, UIContentSizeCategoryLarge);
     if (![title.font isEqual:font]) title.font = font;
 
-    CGFloat trailing = face ? CGRectGetMinX([stack convertRect:face.frame toView:header]) - SGRGrid : header.bounds.size.width - SGRSideMargin;
+    CGFloat trailing = filterX - SGRGrid;
     CGFloat height = ceil(font.lineHeight);
     CGRect frame = CGRectMake(SGRSideMargin, round(CGRectGetMidY(stack.frame) - height / 2), MAX(0, trailing - SGRSideMargin), height);
     if (!CGRectEqualToRect(title.frame, frame)) title.frame = frame;

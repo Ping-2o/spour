@@ -1,0 +1,1436 @@
+{
+ "source": "Spour",
+ "note": "Spour's own logo shaders, written from each effect's visual behaviour rather than from another implementation's source. The ChromaFrame block and the chromaVertex/chromaFragment entry points keep the port's ABI. The params list the constants each shader was tuned to: they are documented here and set in the MSL source.",
+ "count": 34,
+ "shaders": [
+  {
+   "name": "SpourLogoBrushed",
+   "displayName": "Brushed Steel",
+   "kind": "logo",
+   "fps": 30,
+   "scale": null,
+   "description": "Brushed metal with a fine grain and a soft streak of light that follows the phone's tilt.",
+   "params": [
+    {
+     "identifier": "tone",
+     "label": "Metal tone",
+     "type": "number",
+     "default": 0,
+     "min": 0,
+     "max": 3,
+     "step": 1
+    },
+    {
+     "identifier": "grain",
+     "label": "Grain",
+     "type": "number",
+     "default": 0.5,
+     "min": 0,
+     "max": 1,
+     "step": 0.05
+    }
+   ]
+  },
+  {
+   "name": "SpourLogoChalk",
+   "displayName": "Chalk",
+   "kind": "logo",
+   "fps": 30,
+   "scale": null,
+   "description": "Drawn in chalk on a board: grainy, streaky strokes and a faint dust below the letters.",
+   "params": [
+    {
+     "identifier": "grain",
+     "label": "Grain",
+     "type": "number",
+     "default": 0.5,
+     "min": 0,
+     "max": 1,
+     "step": 0.05
+    },
+    {
+     "identifier": "dust",
+     "label": "Dust",
+     "type": "number",
+     "default": 0.5,
+     "min": 0,
+     "max": 1,
+     "step": 0.05
+    },
+    {
+     "identifier": "tint",
+     "label": "Tint",
+     "type": "number",
+     "default": 0,
+     "min": 0,
+     "max": 1,
+     "step": 1
+    }
+   ]
+  },
+  {
+   "name": "SpourLogoChrome",
+   "displayName": "Chrome",
+   "kind": "logo",
+   "fps": 30,
+   "scale": null,
+   "description": "Polished chrome letters reflecting a bright horizon that rolls as you tilt the phone.",
+   "params": [
+    {
+     "identifier": "amount",
+     "label": "Amount",
+     "type": "number",
+     "default": 0.5,
+     "min": 0,
+     "max": 1,
+     "step": 0.05
+    },
+    {
+     "identifier": "bevel",
+     "label": "Bevel",
+     "type": "number",
+     "default": 0.5,
+     "min": 0,
+     "max": 1,
+     "step": 0.05
+    },
+    {
+     "identifier": "roughness",
+     "label": "Roughness",
+     "type": "number",
+     "default": 0.5,
+     "min": 0,
+     "max": 1,
+     "step": 0.05
+    },
+    {
+     "identifier": "crinkle",
+     "label": "Crinkle",
+     "type": "number",
+     "default": 0.5,
+     "min": 0,
+     "max": 1,
+     "step": 0.05
+    },
+    {
+     "identifier": "tone",
+     "label": "Tone",
+     "type": "number",
+     "default": 0,
+     "min": 0,
+     "max": 4,
+     "step": 1
+    }
+   ]
+  },
+  {
+   "name": "SpourLogoEmboss",
+   "displayName": "Emboss",
+   "kind": "logo",
+   "fps": 30,
+   "scale": null,
+   "description": "The letters get a shallow bevel lit from one side; tilt the phone to move the light.",
+   "params": [
+    {
+     "identifier": "amount",
+     "label": "Amount",
+     "type": "number",
+     "default": 0.5,
+     "min": 0,
+     "max": 1,
+     "step": 0.05
+    },
+    {
+     "identifier": "depth",
+     "label": "Depth",
+     "type": "number",
+     "default": 0.5,
+     "min": 0,
+     "max": 1,
+     "step": 0.05
+    },
+    {
+     "identifier": "style",
+     "label": "Style",
+     "type": "number",
+     "default": 0,
+     "min": 0,
+     "max": 4,
+     "step": 1
+    },
+    {
+     "identifier": "tint",
+     "label": "Tint",
+     "type": "colour",
+     "default": "#ffffff"
+    },
+    {
+     "identifier": "speed",
+     "label": "Speed",
+     "type": "number",
+     "default": 0.5,
+     "min": 0,
+     "max": 1,
+     "step": 0.05
+    }
+   ]
+  },
+  {
+   "name": "SpourLogoEmbroidery",
+   "displayName": "Embroidery",
+   "kind": "logo",
+   "fps": 30,
+   "scale": null,
+   "description": "Stitched in glossy thread; tilt the phone and the threads catch the light.",
+   "params": [
+    {
+     "identifier": "thread_",
+     "label": "Thread",
+     "type": "number",
+     "default": 0,
+     "min": 0,
+     "max": 4,
+     "step": 1
+    },
+    {
+     "identifier": "sheen",
+     "label": "Sheen",
+     "type": "number",
+     "default": 0.5,
+     "min": 0,
+     "max": 1,
+     "step": 0.05
+    },
+    {
+     "identifier": "size",
+     "label": "Size",
+     "type": "number",
+     "default": 0.5,
+     "min": 0,
+     "max": 1,
+     "step": 0.05
+    }
+   ]
+  },
+  {
+   "name": "SpourLogoEnamel",
+   "displayName": "Enamel Pin",
+   "kind": "logo",
+   "fps": 30,
+   "scale": null,
+   "description": "Glossy enamel in a polished metal outline, like a pin; tilt the phone to move the reflection.",
+   "params": [
+    {
+     "identifier": "metal_",
+     "label": "Metal",
+     "type": "number",
+     "default": 0,
+     "min": 0,
+     "max": 4,
+     "step": 1
+    },
+    {
+     "identifier": "gloss",
+     "label": "Gloss",
+     "type": "number",
+     "default": 0.5,
+     "min": 0,
+     "max": 1,
+     "step": 0.05
+    }
+   ]
+  },
+  {
+   "name": "SpourLogoFloat",
+   "displayName": "Float",
+   "kind": "logo",
+   "fps": 30,
+   "scale": null,
+   "description": "The logo hovers and bobs slowly over a soft shadow; tilt the phone and the shadow falls the other way.",
+   "params": [
+    {
+     "identifier": "lift",
+     "label": "Lift",
+     "type": "number",
+     "default": 0.5,
+     "min": 0,
+     "max": 1,
+     "step": 0.05
+    },
+    {
+     "identifier": "bob",
+     "label": "Bob",
+     "type": "number",
+     "default": 0.5,
+     "min": 0,
+     "max": 1,
+     "step": 0.05
+    },
+    {
+     "identifier": "shadow",
+     "label": "Shadow",
+     "type": "number",
+     "default": 0.5,
+     "min": 0,
+     "max": 1,
+     "step": 0.05
+    }
+   ]
+  },
+  {
+   "name": "SpourLogoFloatV1",
+   "displayName": "Float",
+   "kind": "logo",
+   "fps": 30,
+   "scale": null,
+   "description": "The logo hovers and bobs slowly over a soft shadow; tilt the phone for depth.",
+   "params": [
+    {
+     "identifier": "lift",
+     "label": "Lift",
+     "type": "number",
+     "default": 0.5,
+     "min": 0,
+     "max": 1,
+     "step": 0.05
+    },
+    {
+     "identifier": "bob",
+     "label": "Bob",
+     "type": "number",
+     "default": 0.5,
+     "min": 0,
+     "max": 1,
+     "step": 0.05
+    },
+    {
+     "identifier": "shadow",
+     "label": "Shadow",
+     "type": "number",
+     "default": 0.5,
+     "min": 0,
+     "max": 1,
+     "step": 0.05
+    }
+   ]
+  },
+  {
+   "name": "SpourLogoFloatV2",
+   "displayName": "Float",
+   "kind": "logo",
+   "fps": 30,
+   "scale": null,
+   "description": "The logo hovers and bobs slowly over a soft shadow; tilt the phone for depth.",
+   "params": [
+    {
+     "identifier": "lift",
+     "label": "Lift",
+     "type": "number",
+     "default": 0.5,
+     "min": 0,
+     "max": 1,
+     "step": 0.05
+    },
+    {
+     "identifier": "bob",
+     "label": "Bob",
+     "type": "number",
+     "default": 0.5,
+     "min": 0,
+     "max": 1,
+     "step": 0.05
+    },
+    {
+     "identifier": "shadow",
+     "label": "Shadow",
+     "type": "number",
+     "default": 0.5,
+     "min": 0,
+     "max": 1,
+     "step": 0.05
+    }
+   ]
+  },
+  {
+   "name": "SpourLogoFrosted",
+   "displayName": "Frosted Glass",
+   "kind": "logo",
+   "fps": 30,
+   "scale": null,
+   "description": "Etched, milky glass letters with polished edges that catch the light as you tilt the phone.",
+   "params": [
+    {
+     "identifier": "frost",
+     "label": "Frost",
+     "type": "number",
+     "default": 0.5,
+     "min": 0,
+     "max": 1,
+     "step": 0.05
+    },
+    {
+     "identifier": "edge",
+     "label": "Edge",
+     "type": "number",
+     "default": 0.5,
+     "min": 0,
+     "max": 1,
+     "step": 0.05
+    }
+   ]
+  },
+  {
+   "name": "SpourLogoGlow",
+   "displayName": "Glow",
+   "kind": "logo",
+   "fps": 30,
+   "scale": null,
+   "description": "A soft halo in the logo's own colour that breathes slowly round the letters.",
+   "params": [
+    {
+     "identifier": "amount",
+     "label": "Amount",
+     "type": "number",
+     "default": 0.5,
+     "min": 0,
+     "max": 1,
+     "step": 0.05
+    },
+    {
+     "identifier": "radius",
+     "label": "Radius",
+     "type": "number",
+     "default": 0.5,
+     "min": 0,
+     "max": 1,
+     "step": 0.05
+    },
+    {
+     "identifier": "breathe",
+     "label": "Breathe",
+     "type": "number",
+     "default": 0.5,
+     "min": 0,
+     "max": 1,
+     "step": 0.05
+    },
+    {
+     "identifier": "tint",
+     "label": "Tint",
+     "type": "number",
+     "default": 0,
+     "min": 0,
+     "max": 4,
+     "step": 1
+    }
+   ]
+  },
+  {
+   "name": "SpourLogoGlowV1",
+   "displayName": "Glow",
+   "kind": "logo",
+   "fps": 30,
+   "scale": null,
+   "description": "A soft halo in the logo's own colour that breathes slowly round the letters.",
+   "params": [
+    {
+     "identifier": "amount",
+     "label": "Amount",
+     "type": "number",
+     "default": 0.5,
+     "min": 0,
+     "max": 1,
+     "step": 0.05
+    },
+    {
+     "identifier": "radius",
+     "label": "Radius",
+     "type": "number",
+     "default": 0.5,
+     "min": 0,
+     "max": 1,
+     "step": 0.05
+    },
+    {
+     "identifier": "breathe",
+     "label": "Breathe",
+     "type": "number",
+     "default": 0.5,
+     "min": 0,
+     "max": 1,
+     "step": 0.05
+    },
+    {
+     "identifier": "tint",
+     "label": "Tint",
+     "type": "number",
+     "default": 0,
+     "min": 0,
+     "max": 4,
+     "step": 1
+    }
+   ]
+  },
+  {
+   "name": "SpourLogoGlowV2",
+   "displayName": "Glow",
+   "kind": "logo",
+   "fps": 30,
+   "scale": null,
+   "description": "A soft halo in the logo's own colour that breathes slowly round the letters.",
+   "params": [
+    {
+     "identifier": "amount",
+     "label": "Amount",
+     "type": "number",
+     "default": 0.5,
+     "min": 0,
+     "max": 1,
+     "step": 0.05
+    },
+    {
+     "identifier": "radius",
+     "label": "Radius",
+     "type": "number",
+     "default": 0.5,
+     "min": 0,
+     "max": 1,
+     "step": 0.05
+    },
+    {
+     "identifier": "breathe",
+     "label": "Breathe",
+     "type": "number",
+     "default": 0.5,
+     "min": 0,
+     "max": 1,
+     "step": 0.05
+    },
+    {
+     "identifier": "tint",
+     "label": "Tint",
+     "type": "number",
+     "default": 0,
+     "min": 0,
+     "max": 4,
+     "step": 1
+    }
+   ]
+  },
+  {
+   "name": "SpourLogoGold",
+   "displayName": "Gold Foil",
+   "kind": "logo",
+   "fps": 30,
+   "scale": null,
+   "description": "Crinkled gold foil on the letters that catches the light as you tilt the phone.",
+   "params": [
+    {
+     "identifier": "amount",
+     "label": "Amount",
+     "type": "number",
+     "default": 0.5,
+     "min": 0,
+     "max": 1,
+     "step": 0.05
+    },
+    {
+     "identifier": "bevel",
+     "label": "Bevel",
+     "type": "number",
+     "default": 0.5,
+     "min": 0,
+     "max": 1,
+     "step": 0.05
+    },
+    {
+     "identifier": "roughness",
+     "label": "Roughness",
+     "type": "number",
+     "default": 0.5,
+     "min": 0,
+     "max": 1,
+     "step": 0.05
+    },
+    {
+     "identifier": "crinkle",
+     "label": "Crinkle",
+     "type": "number",
+     "default": 0.5,
+     "min": 0,
+     "max": 1,
+     "step": 0.05
+    },
+    {
+     "identifier": "tone",
+     "label": "Tone",
+     "type": "number",
+     "default": 0,
+     "min": 0,
+     "max": 4,
+     "step": 1
+    }
+   ]
+  },
+  {
+   "name": "SpourLogoHolo",
+   "displayName": "Holographic Foil",
+   "kind": "logo",
+   "fps": 30,
+   "scale": null,
+   "description": "Pastel rainbow foil on the letters whose colours turn in place as you tilt the phone.",
+   "params": [
+    {
+     "identifier": "amount",
+     "label": "Amount",
+     "type": "number",
+     "default": 0.5,
+     "min": 0,
+     "max": 1,
+     "step": 0.05
+    },
+    {
+     "identifier": "spread",
+     "label": "Spread",
+     "type": "number",
+     "default": 0.5,
+     "min": 0,
+     "max": 1,
+     "step": 0.05
+    },
+    {
+     "identifier": "grain",
+     "label": "Grain",
+     "type": "number",
+     "default": 0.5,
+     "min": 0,
+     "max": 1,
+     "step": 0.05
+    },
+    {
+     "identifier": "speed",
+     "label": "Speed",
+     "type": "number",
+     "default": 0.5,
+     "min": 0,
+     "max": 1,
+     "step": 0.05
+    }
+   ]
+  },
+  {
+   "name": "SpourLogoHoloV1",
+   "displayName": "Holographic Foil",
+   "kind": "logo",
+   "fps": 30,
+   "scale": null,
+   "description": "Pastel rainbow foil on the letters that shifts as you tilt the phone.",
+   "params": [
+    {
+     "identifier": "amount",
+     "label": "Amount",
+     "type": "number",
+     "default": 0.5,
+     "min": 0,
+     "max": 1,
+     "step": 0.05
+    },
+    {
+     "identifier": "spread",
+     "label": "Spread",
+     "type": "number",
+     "default": 0.5,
+     "min": 0,
+     "max": 1,
+     "step": 0.05
+    },
+    {
+     "identifier": "grain",
+     "label": "Grain",
+     "type": "number",
+     "default": 0.5,
+     "min": 0,
+     "max": 1,
+     "step": 0.05
+    },
+    {
+     "identifier": "speed",
+     "label": "Speed",
+     "type": "number",
+     "default": 0.5,
+     "min": 0,
+     "max": 1,
+     "step": 0.05
+    }
+   ]
+  },
+  {
+   "name": "SpourLogoLetterpress",
+   "displayName": "Letterpress",
+   "kind": "logo",
+   "fps": 30,
+   "scale": null,
+   "description": "The letters pressed into thick paper and inked by hand: the ink a little uneven, the edges of the bite catching the light.",
+   "params": [
+    {
+     "identifier": "pressure",
+     "label": "Pressure",
+     "type": "number",
+     "default": 0.5,
+     "min": 0,
+     "max": 1,
+     "step": 0.05
+    },
+    {
+     "identifier": "grain",
+     "label": "Grain",
+     "type": "number",
+     "default": 0.5,
+     "min": 0,
+     "max": 1,
+     "step": 0.05
+    }
+   ]
+  },
+  {
+   "name": "SpourLogoNeon",
+   "displayName": "Neon",
+   "kind": "logo",
+   "fps": 30,
+   "scale": null,
+   "description": "The letters light up like a neon sign: a pale tube in a soft haze of the logo's colour.",
+   "params": [
+    {
+     "identifier": "amount",
+     "label": "Amount",
+     "type": "number",
+     "default": 0.5,
+     "min": 0,
+     "max": 1,
+     "step": 0.05
+    },
+    {
+     "identifier": "haze",
+     "label": "Haze",
+     "type": "number",
+     "default": 0.5,
+     "min": 0,
+     "max": 1,
+     "step": 0.05
+    },
+    {
+     "identifier": "core",
+     "label": "Core",
+     "type": "number",
+     "default": 0.5,
+     "min": 0,
+     "max": 1,
+     "step": 0.05
+    },
+    {
+     "identifier": "flicker",
+     "label": "Flicker",
+     "type": "number",
+     "default": 0.5,
+     "min": 0,
+     "max": 1,
+     "step": 0.05
+    },
+    {
+     "identifier": "tint",
+     "label": "Tint",
+     "type": "number",
+     "default": 0,
+     "min": 0,
+     "max": 4,
+     "step": 1
+    },
+    {
+     "identifier": "custom",
+     "label": "Custom",
+     "type": "colour",
+     "default": "#ffffff"
+    }
+   ]
+  },
+  {
+   "name": "SpourLogoNeonV1",
+   "displayName": "Neon",
+   "kind": "logo",
+   "fps": 30,
+   "scale": null,
+   "description": "The letters light up like a neon sign: a pale tube in a soft haze of the logo's colour.",
+   "params": [
+    {
+     "identifier": "amount",
+     "label": "Amount",
+     "type": "number",
+     "default": 0.5,
+     "min": 0,
+     "max": 1,
+     "step": 0.05
+    },
+    {
+     "identifier": "haze",
+     "label": "Haze",
+     "type": "number",
+     "default": 0.5,
+     "min": 0,
+     "max": 1,
+     "step": 0.05
+    },
+    {
+     "identifier": "core",
+     "label": "Core",
+     "type": "number",
+     "default": 0.5,
+     "min": 0,
+     "max": 1,
+     "step": 0.05
+    },
+    {
+     "identifier": "flicker",
+     "label": "Flicker",
+     "type": "number",
+     "default": 0.5,
+     "min": 0,
+     "max": 1,
+     "step": 0.05
+    },
+    {
+     "identifier": "tint",
+     "label": "Tint",
+     "type": "number",
+     "default": 0,
+     "min": 0,
+     "max": 4,
+     "step": 1
+    },
+    {
+     "identifier": "custom",
+     "label": "Custom",
+     "type": "colour",
+     "default": "#ffffff"
+    }
+   ]
+  },
+  {
+   "name": "SpourLogoPaperCut",
+   "displayName": "Paper Cut",
+   "kind": "logo",
+   "fps": 30,
+   "scale": null,
+   "description": "The letters cut from thick card and lifted off the page over a soft shadow, their cut edges catching the light.",
+   "params": [
+    {
+     "identifier": "lift",
+     "label": "Lift",
+     "type": "number",
+     "default": 0.5,
+     "min": 0,
+     "max": 1,
+     "step": 0.05
+    },
+    {
+     "identifier": "shadow",
+     "label": "Shadow",
+     "type": "number",
+     "default": 0.5,
+     "min": 0,
+     "max": 1,
+     "step": 0.05
+    },
+    {
+     "identifier": "grain",
+     "label": "Grain",
+     "type": "number",
+     "default": 0.5,
+     "min": 0,
+     "max": 1,
+     "step": 0.05
+    }
+   ]
+  },
+  {
+   "name": "SpourLogoPearl",
+   "displayName": "Mother-of-Pearl",
+   "kind": "logo",
+   "fps": 30,
+   "scale": null,
+   "description": "Milky nacre whose soft colours shift in place as you tilt the phone.",
+   "params": [
+    {
+     "identifier": "amount",
+     "label": "Amount",
+     "type": "number",
+     "default": 0.5,
+     "min": 0,
+     "max": 1,
+     "step": 0.05
+    },
+    {
+     "identifier": "size",
+     "label": "Size",
+     "type": "number",
+     "default": 0.5,
+     "min": 0,
+     "max": 1,
+     "step": 0.05
+    }
+   ]
+  },
+  {
+   "name": "SpourLogoPrism",
+   "displayName": "Prism Split",
+   "kind": "logo",
+   "fps": 30,
+   "scale": null,
+   "description": "The logo's colours sit slightly apart like light through a prism, drifting slowly.",
+   "params": [
+    {
+     "identifier": "offset",
+     "label": "Offset",
+     "type": "number",
+     "default": 0.5,
+     "min": 0,
+     "max": 1,
+     "step": 0.05
+    },
+    {
+     "identifier": "split",
+     "label": "Split",
+     "type": "number",
+     "default": 0,
+     "min": 0,
+     "max": 4,
+     "step": 1
+    },
+    {
+     "identifier": "drift",
+     "label": "Drift",
+     "type": "number",
+     "default": 0.5,
+     "min": 0,
+     "max": 1,
+     "step": 0.05
+    }
+   ]
+  },
+  {
+   "name": "SpourLogoPrismV1",
+   "displayName": "Prism Split",
+   "kind": "logo",
+   "fps": 30,
+   "scale": null,
+   "description": "The logo's colours part like a prism as you tilt the phone and close again when it rests.",
+   "params": [
+    {
+     "identifier": "offset",
+     "label": "Offset",
+     "type": "number",
+     "default": 0.5,
+     "min": 0,
+     "max": 1,
+     "step": 0.05
+    },
+    {
+     "identifier": "split",
+     "label": "Split",
+     "type": "number",
+     "default": 0,
+     "min": 0,
+     "max": 4,
+     "step": 1
+    },
+    {
+     "identifier": "drift",
+     "label": "Drift",
+     "type": "number",
+     "default": 0.5,
+     "min": 0,
+     "max": 1,
+     "step": 0.05
+    }
+   ]
+  },
+  {
+   "name": "SpourLogoRainbow",
+   "displayName": "Rainbow",
+   "kind": "logo",
+   "fps": 30,
+   "scale": null,
+   "description": "Colours flow slowly through the letters.",
+   "params": [
+    {
+     "identifier": "amount",
+     "label": "Amount",
+     "type": "number",
+     "default": 0.5,
+     "min": 0,
+     "max": 1,
+     "step": 0.05
+    },
+    {
+     "identifier": "palette",
+     "label": "Palette",
+     "type": "number",
+     "default": 0,
+     "min": 0,
+     "max": 4,
+     "step": 1
+    },
+    {
+     "identifier": "scale",
+     "label": "Scale",
+     "type": "number",
+     "default": 0.5,
+     "min": 0,
+     "max": 1,
+     "step": 0.05
+    },
+    {
+     "identifier": "speed",
+     "label": "Speed",
+     "type": "number",
+     "default": 0.5,
+     "min": 0,
+     "max": 1,
+     "step": 0.05
+    }
+   ]
+  },
+  {
+   "name": "SpourLogoRainbowV1",
+   "displayName": "Rainbow",
+   "kind": "logo",
+   "fps": 30,
+   "scale": null,
+   "description": "Colours flow slowly through the letters; tilt the phone to turn their direction.",
+   "params": [
+    {
+     "identifier": "amount",
+     "label": "Amount",
+     "type": "number",
+     "default": 0.5,
+     "min": 0,
+     "max": 1,
+     "step": 0.05
+    },
+    {
+     "identifier": "palette",
+     "label": "Palette",
+     "type": "number",
+     "default": 0,
+     "min": 0,
+     "max": 4,
+     "step": 1
+    },
+    {
+     "identifier": "scale",
+     "label": "Scale",
+     "type": "number",
+     "default": 0.5,
+     "min": 0,
+     "max": 1,
+     "step": 0.05
+    },
+    {
+     "identifier": "speed",
+     "label": "Speed",
+     "type": "number",
+     "default": 0.5,
+     "min": 0,
+     "max": 1,
+     "step": 0.05
+    }
+   ]
+  },
+  {
+   "name": "SpourLogoRim",
+   "displayName": "Rim Light",
+   "kind": "logo",
+   "fps": 30,
+   "scale": null,
+   "description": "A thin line of light on the edges that face it; tilt the phone to swing the light round.",
+   "params": [
+    {
+     "identifier": "amount",
+     "label": "Amount",
+     "type": "number",
+     "default": 0.5,
+     "min": 0,
+     "max": 1,
+     "step": 0.05
+    },
+    {
+     "identifier": "depth",
+     "label": "Depth",
+     "type": "number",
+     "default": 0.5,
+     "min": 0,
+     "max": 1,
+     "step": 0.05
+    },
+    {
+     "identifier": "style",
+     "label": "Style",
+     "type": "number",
+     "default": 0,
+     "min": 0,
+     "max": 4,
+     "step": 1
+    },
+    {
+     "identifier": "tint",
+     "label": "Tint",
+     "type": "colour",
+     "default": "#ffffff"
+    },
+    {
+     "identifier": "speed",
+     "label": "Speed",
+     "type": "number",
+     "default": 0.5,
+     "min": 0,
+     "max": 1,
+     "step": 0.05
+    }
+   ]
+  },
+  {
+   "name": "SpourLogoRiso",
+   "displayName": "Risograph",
+   "kind": "logo",
+   "fps": 30,
+   "scale": null,
+   "description": "Grainy riso ink, with a second colour printed slightly out of register underneath.",
+   "params": [
+    {
+     "identifier": "second",
+     "label": "Second colour",
+     "type": "number",
+     "default": 0,
+     "min": 0,
+     "max": 4,
+     "step": 1
+    },
+    {
+     "identifier": "offset",
+     "label": "Offset",
+     "type": "number",
+     "default": 0.5,
+     "min": 0,
+     "max": 1,
+     "step": 0.05
+    },
+    {
+     "identifier": "grain",
+     "label": "Grain",
+     "type": "number",
+     "default": 0.5,
+     "min": 0,
+     "max": 1,
+     "step": 0.05
+    }
+   ]
+  },
+  {
+   "name": "SpourLogoSheen",
+   "displayName": "Sheen",
+   "kind": "logo",
+   "fps": 30,
+   "scale": null,
+   "description": "A soft band of light crosses the letters every few seconds; tilt the phone to move it yourself.",
+   "params": [
+    {
+     "identifier": "amount",
+     "label": "Amount",
+     "type": "number",
+     "default": 0.5,
+     "min": 0,
+     "max": 1,
+     "step": 0.05
+    },
+    {
+     "identifier": "width",
+     "label": "Width",
+     "type": "number",
+     "default": 0.5,
+     "min": 0,
+     "max": 1,
+     "step": 0.05
+    },
+    {
+     "identifier": "angle",
+     "label": "Angle",
+     "type": "number",
+     "default": 0.5,
+     "min": 0,
+     "max": 1,
+     "step": 0.05
+    },
+    {
+     "identifier": "every",
+     "label": "Every",
+     "type": "number",
+     "default": 0.5,
+     "min": 0,
+     "max": 1,
+     "step": 0.05
+    },
+    {
+     "identifier": "contrast",
+     "label": "Contrast",
+     "type": "number",
+     "default": 0.5,
+     "min": 0,
+     "max": 1,
+     "step": 0.05
+    },
+    {
+     "identifier": "tint",
+     "label": "Tint",
+     "type": "number",
+     "default": 0,
+     "min": 0,
+     "max": 4,
+     "step": 1
+    }
+   ]
+  },
+  {
+   "name": "SpourLogoSparkle",
+   "displayName": "Sparkle",
+   "kind": "logo",
+   "fps": 30,
+   "scale": null,
+   "description": "Glitter on the letters, a slow band of light and star glints that follow the phone's tilt.",
+   "params": [
+    {
+     "identifier": "amount",
+     "label": "Amount",
+     "type": "number",
+     "default": 0.5,
+     "min": 0,
+     "max": 1,
+     "step": 0.05
+    },
+    {
+     "identifier": "glints",
+     "label": "Glints",
+     "type": "number",
+     "default": 0.5,
+     "min": 0,
+     "max": 1,
+     "step": 0.05
+    },
+    {
+     "identifier": "tint",
+     "label": "Tint",
+     "type": "colour",
+     "default": "#ffffff"
+    },
+    {
+     "identifier": "speed",
+     "label": "Speed",
+     "type": "number",
+     "default": 0.5,
+     "min": 0,
+     "max": 1,
+     "step": 0.05
+    }
+   ]
+  },
+  {
+   "name": "SpourLogoSparkleV1",
+   "displayName": "Sparkle",
+   "kind": "logo",
+   "fps": 30,
+   "scale": null,
+   "description": "Glitter on the letters, a slow band of light and star glints that follow the phone's tilt.",
+   "params": [
+    {
+     "identifier": "amount",
+     "label": "Amount",
+     "type": "number",
+     "default": 0.5,
+     "min": 0,
+     "max": 1,
+     "step": 0.05
+    },
+    {
+     "identifier": "glints",
+     "label": "Glints",
+     "type": "number",
+     "default": 0.5,
+     "min": 0,
+     "max": 1,
+     "step": 0.05
+    },
+    {
+     "identifier": "tint",
+     "label": "Tint",
+     "type": "colour",
+     "default": "#ffffff"
+    },
+    {
+     "identifier": "speed",
+     "label": "Speed",
+     "type": "number",
+     "default": 0.5,
+     "min": 0,
+     "max": 1,
+     "step": 0.05
+    }
+   ]
+  },
+  {
+   "name": "SpourLogoStencil",
+   "displayName": "Spray Stencil",
+   "kind": "logo",
+   "fps": 30,
+   "scale": null,
+   "description": "Sprayed through a stencil: slightly uneven paint and a fine mist of specks round the letters.",
+   "params": [
+    {
+     "identifier": "overspray",
+     "label": "Overspray",
+     "type": "number",
+     "default": 0.5,
+     "min": 0,
+     "max": 1,
+     "step": 0.05
+    },
+    {
+     "identifier": "grain",
+     "label": "Grain",
+     "type": "number",
+     "default": 0.5,
+     "min": 0,
+     "max": 1,
+     "step": 0.05
+    }
+   ]
+  },
+  {
+   "name": "SpourLogoTwinkle",
+   "displayName": "Twinkle",
+   "kind": "logo",
+   "fps": 30,
+   "scale": null,
+   "description": "A few little stars open and fade slowly on the letters, one after another.",
+   "params": [
+    {
+     "identifier": "amount",
+     "label": "Amount",
+     "type": "number",
+     "default": 0.5,
+     "min": 0,
+     "max": 1,
+     "step": 0.05
+    },
+    {
+     "identifier": "density",
+     "label": "Density",
+     "type": "number",
+     "default": 0.5,
+     "min": 0,
+     "max": 1,
+     "step": 0.05
+    },
+    {
+     "identifier": "size",
+     "label": "Size",
+     "type": "number",
+     "default": 0.5,
+     "min": 0,
+     "max": 1,
+     "step": 0.05
+    },
+    {
+     "identifier": "speed",
+     "label": "Speed",
+     "type": "number",
+     "default": 0.5,
+     "min": 0,
+     "max": 1,
+     "step": 0.05
+    },
+    {
+     "identifier": "tint",
+     "label": "Tint",
+     "type": "number",
+     "default": 0,
+     "min": 0,
+     "max": 4,
+     "step": 1
+    }
+   ]
+  },
+  {
+   "name": "SpourLogoWax",
+   "displayName": "Wax",
+   "kind": "logo",
+   "fps": 30,
+   "scale": null,
+   "description": "Soft, rounded wax that glows a little where it is thin, with a gentle sheen that follows the phone's tilt.",
+   "params": [
+    {
+     "identifier": "tint",
+     "label": "Tint",
+     "type": "number",
+     "default": 0,
+     "min": 0,
+     "max": 4,
+     "step": 1
+    },
+    {
+     "identifier": "depth",
+     "label": "Depth",
+     "type": "number",
+     "default": 0.5,
+     "min": 0,
+     "max": 1,
+     "step": 0.05
+    },
+    {
+     "identifier": "gloss",
+     "label": "Gloss",
+     "type": "number",
+     "default": 0.5,
+     "min": 0,
+     "max": 1,
+     "step": 0.05
+    }
+   ]
+  },
+  {
+   "name": "SpourLogoWetInk",
+   "displayName": "Wet Ink",
+   "kind": "logo",
+   "fps": 30,
+   "scale": null,
+   "description": "Freshly laid glossy ink, pooled at the edges, that mirrors a window as you tilt the phone.",
+   "params": [
+    {
+     "identifier": "gloss",
+     "label": "Gloss",
+     "type": "number",
+     "default": 0.5,
+     "min": 0,
+     "max": 1,
+     "step": 0.05
+    },
+    {
+     "identifier": "pooling",
+     "label": "Pooling",
+     "type": "number",
+     "default": 0.5,
+     "min": 0,
+     "max": 1,
+     "step": 0.05
+    }
+   ]
+  }
+ ]
+}
