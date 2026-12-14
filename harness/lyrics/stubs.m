@@ -6,6 +6,24 @@
 
 UIColor *SGRAccentColor(void) { return nil; }
 
+// The font store SGRTokens asks for its typefaces; the system's fonts stand in for the mod's.
+@interface SGRFontStore : NSObject
++ (instancetype)shared;
+- (UIFont *)fontOfSize:(CGFloat)size weight:(UIFontWeight)weight;
+@end
+
+@implementation SGRFontStore
++ (instancetype)shared {
+    static SGRFontStore *store;
+    static dispatch_once_t once;
+    dispatch_once(&once, ^{ store = [SGRFontStore new]; });
+    return store;
+}
+- (UIFont *)fontOfSize:(CGFloat)size weight:(UIFontWeight)weight {
+    return [UIFont systemFontOfSize:size weight:weight];
+}
+@end
+
 NSString *const SGPlayerTransitionNotification = @"spotifyglass.playerTransition";
 NSString *const SGPlayerTransitionEndedNotification = @"spotifyglass.playerTransitionEnded";
 CFTimeInterval SGPlayerTransitionEnds(void) { return 0; }
@@ -13,6 +31,8 @@ CFTimeInterval SGPlayerTransitionEnds(void) { return 0; }
 void SGRPlayFeedback(NSInteger feedback) {}
 void SGPlayFeedback(NSInteger feedback) {}   // the name it has had since Haptics moved to Shared
 NSString *SGLyricsCreditFor(NSString *trackID) { return @"the harness"; }
+// Shared/LyricsSources' value reader, which the meanings read Genius' annotations with.
+BOOL SGLyricsBoolIn(id value) { return [value isKindOfClass:NSNumber.class] ? [value boolValue] : NO; }
 // -translateTo es: the language the Lyrics page would ask translations for.
 NSString *SGLyricsTranslationLanguage(void) { return [NSUserDefaults.standardUserDefaults stringForKey:@"translateTo"]; }
 

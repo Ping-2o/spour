@@ -20,8 +20,9 @@ xcrun -sdk iphonesimulator clang -target arm64-apple-ios17.0-simulator -fobjc-ar
     "$SRC"/Redesigned/Kit/SGRTokens.m "$SRC"/Redesigned/Kit/SGRPalette.m "$SRC"/Redesigned/Kit/SGRField.m "$SRC"/Redesigned/Kit/SGRFlow.m \
     "$SRC"/Redesigned/Kit/SGRGlass.m "$SRC"/Redesigned/Kit/SGRGlyph.m "$SRC"/Redesigned/Kit/SGRRestyle.m \
     "$SRC"/Redesigned/Kit/SGRActionRow.m "$SRC"/Redesigned/Kit/SGRDownload.m "$SRC"/Redesigned/Kit/SGRHeaderInfo.m "$SRC"/Redesigned/Kit/SGRReveal.m \
-    "$SRC"/Redesigned/Kit/SGRedesign.m \
+    "$SRC"/Redesigned/Kit/SGRedesign.m "$SRC"/Redesigned/Kit/SGRFonts.m "$SRC"/Redesigned/Playlist/PlaylistParts.m "$SRC"/Settings/SGPage.m "$SRC"/Settings/SGPageStyle.m \
     -framework UIKit -framework QuartzCore -framework CoreGraphics -framework CoreImage -framework Foundation -framework Symbols \
+    -framework CoreText -framework UniformTypeIdentifiers \
     -o "$OUT/PlaylistHarness.app/PlaylistHarness"
 
 cat > "$OUT/PlaylistHarness.app/Info.plist" <<'PLIST'

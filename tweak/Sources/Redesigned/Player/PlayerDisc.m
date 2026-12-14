@@ -1,19 +1,153 @@
 #import <Metal/Metal.h>
+#import <simd/simd.h>
 #import "Core/SGCore.h"
 #import "Redesigned/Kit/SGRKit.h"
+#import "Shared/Visualizer/ShaderImages.h"
+#import "PlayerInlineShader.h"
 #import "PlayerDisc.h"
 
 static const CFTimeInterval kTurnSeconds = 8;   // one turn of the record
 
 #pragma mark - the metal layer
 
+// Chroma's Disc.metal (Inline/Disc/Disc.metal), Uniforms field for field. A scratch metal build
+// with __builtin_offsetof static_asserts pins rot 8, px 12, hasPrint 16, hasMap 20, seed 24,
+// detail 28, backRect 32, backMix 48 and the size 64; the struct below repeats them.
+typedef struct {
+    simd_float2 light;     // 0
+    float rot;             // 8
+    float px;              // 12
+    float hasPrint;        // 16
+    float hasMap;          // 20
+    float seed;            // 24
+    float detail;          // 28
+    simd_float4 backRect;  // 32
+    float backMix;         // 48
+    float pad0;            // 52
+    float pad1;            // 56
+    float pad2;            // 60
+} SGRDiscUniforms;
+
+_Static_assert(__builtin_offsetof(SGRDiscUniforms, rot) == 8, "SGRDiscUniforms.rot");
+_Static_assert(__builtin_offsetof(SGRDiscUniforms, px) == 12, "SGRDiscUniforms.px");
+_Static_assert(__builtin_offsetof(SGRDiscUniforms, hasPrint) == 16, "SGRDiscUniforms.hasPrint");
+_Static_assert(__builtin_offsetof(SGRDiscUniforms, hasMap) == 20, "SGRDiscUniforms.hasMap");
+_Static_assert(__builtin_offsetof(SGRDiscUniforms, seed) == 24, "SGRDiscUniforms.seed");
+_Static_assert(__builtin_offsetof(SGRDiscUniforms, detail) == 28, "SGRDiscUniforms.detail");
+_Static_assert(__builtin_offsetof(SGRDiscUniforms, backRect) == 32, "SGRDiscUniforms.backRect");
+_Static_assert(__builtin_offsetof(SGRDiscUniforms, backMix) == 48, "SGRDiscUniforms.backMix");
+_Static_assert(sizeof(SGRDiscUniforms) == 64, "SGRDiscUniforms size");
+
+// The disc's metal look: Chroma's Disc program, fed the album artwork as its print. The artwork
+// record underneath stays if the shader is missing or fails, so the viewer never goes blank.
 @interface SGRDiscMetal : UIView
+@property (nonatomic) simd_float2 tilt;
+@property (nonatomic) float seed;
+@property (nonatomic, readonly) BOOL drawing;
+- (void)setArtwork:(UIImage *)artwork;
+- (void)drawAtTurn:(float)turn;
 @end
 
-@implementation SGRDiscMetal
+@implementation SGRDiscMetal {
+    id<MTLDevice> _device;
+    id<MTLCommandQueue> _queue;
+    id<MTLRenderPipelineState> _pipeline;
+    id<MTLTexture> _print, _empty;
+    UIImage *_artwork;
+    BOOL _drawn;
+}
+
 + (Class)layerClass {
     return CAMetalLayer.class;
 }
+
+- (instancetype)initWithFrame:(CGRect)frame {
+    self = [super initWithFrame:frame];
+    if (!self) return nil;
+    self.userInteractionEnabled = NO;
+    CAMetalLayer *layer = (CAMetalLayer *)self.layer;
+    _device = MTLCreateSystemDefaultDevice();
+    layer.device = _device;
+    layer.pixelFormat = MTLPixelFormatBGRA8Unorm;
+    layer.opaque = NO;
+    layer.framebufferOnly = YES;
+    _queue = [_device newCommandQueue];
+    NSString *why = nil;
+    id<MTLLibrary> library = SGRInlineShaderLibrary(_device, @"Disc/Disc.metal", &why);
+    if (library) {
+        _pipeline = SGRInlineShaderPipeline(_device, library, @"disc_vertex", @"disc_fragment",
+                                           MTLPixelFormatBGRA8Unorm, SGRInlineBlendNone, &why);
+    }
+    if (!_pipeline) {
+        SGLog(@"disc: Chroma's Disc shader is not available (%@); the artwork record stays", why ?: @"?");
+    }
+    MTLTextureDescriptor *descriptor = [MTLTextureDescriptor texture2DDescriptorWithPixelFormat:MTLPixelFormatRGBA8Unorm
+        width:1 height:1 mipmapped:NO];
+    descriptor.usage = MTLTextureUsageShaderRead;
+    _empty = [_device newTextureWithDescriptor:descriptor];
+    uint8_t zero[4] = {0};
+    [_empty replaceRegion:MTLRegionMake2D(0, 0, 1, 1) mipmapLevel:0 withBytes:zero bytesPerRow:4];
+    return self;
+}
+
+- (BOOL)drawing { return _pipeline != nil && _drawn; }
+
+- (void)setArtwork:(UIImage *)artwork {
+    if (artwork == _artwork) return;
+    _artwork = artwork;
+    _print = nil;
+}
+
+- (void)layoutSubviews {
+    [super layoutSubviews];
+    CGFloat scale = self.window.screen.nativeScale ?: UIScreen.mainScreen.nativeScale;
+    if (scale <= 0) scale = 2;
+    CAMetalLayer *layer = (CAMetalLayer *)self.layer;
+    layer.contentsScale = scale;
+    CGSize size = CGSizeMake(MAX(1, self.bounds.size.width * scale), MAX(1, self.bounds.size.height * scale));
+    if (!CGSizeEqualToSize(layer.drawableSize, size)) layer.drawableSize = size;
+}
+
+- (void)drawAtTurn:(float)turn {
+    if (!_pipeline || self.hidden || self.bounds.size.width < 1) return;
+    CAMetalLayer *layer = (CAMetalLayer *)self.layer;
+    if (layer.drawableSize.width < 1 || layer.drawableSize.height < 1) {
+        CGFloat scale = self.window.screen.nativeScale ?: UIScreen.mainScreen.nativeScale;
+        if (scale <= 0) scale = 2;
+        layer.drawableSize = CGSizeMake(MAX(1, self.bounds.size.width * scale), MAX(1, self.bounds.size.height * scale));
+    }
+    id<CAMetalDrawable> drawable = layer.nextDrawable;
+    if (!drawable) return;
+    if (!_print && _artwork) _print = SGShaderTextureFromImage(_device, _artwork, NO);
+    SGRDiscUniforms u = {0};
+    u.light = (simd_float2){0.55f + self.tilt.x * 0.3f, 0.6f + self.tilt.y * 0.3f};
+    u.rot = turn;
+    u.px = 2.0f / MAX(1.0f, (float)self.bounds.size.width);
+    u.hasPrint = _print ? 1 : 0;
+    u.hasMap = 0;
+    u.seed = _seed;
+    u.detail = 1;
+    u.backRect = (simd_float4){0, 0, 1, 1};
+    u.backMix = 0;
+    MTLRenderPassDescriptor *pass = [MTLRenderPassDescriptor renderPassDescriptor];
+    pass.colorAttachments[0].texture = drawable.texture;
+    pass.colorAttachments[0].loadAction = MTLLoadActionClear;
+    pass.colorAttachments[0].storeAction = MTLStoreActionStore;
+    pass.colorAttachments[0].clearColor = MTLClearColorMake(0, 0, 0, 0);
+    id<MTLCommandBuffer> buffer = [_queue commandBuffer];
+    id<MTLRenderCommandEncoder> encoder = [buffer renderCommandEncoderWithDescriptor:pass];
+    [encoder setRenderPipelineState:_pipeline];
+    [encoder setFragmentBytes:&u length:sizeof u atIndex:0];
+    [encoder setFragmentTexture:_print atIndex:0];
+    [encoder setFragmentTexture:_empty atIndex:1];
+    [encoder setFragmentTexture:_empty atIndex:2];
+    [encoder drawPrimitives:MTLPrimitiveTypeTriangle vertexStart:0 vertexCount:3];
+    [encoder endEncoding];
+    [buffer presentDrawable:drawable];
+    [buffer commit];
+    _drawn = YES;
+}
+
 @end
 
 #pragma mark - the record
@@ -21,6 +155,7 @@ static const CFTimeInterval kTurnSeconds = 8;   // one turn of the record
 @interface SGRDiscView : UIView
 @property (nonatomic, strong) UIImage *print;
 @property (nonatomic) float seed;
+@property (nonatomic) CGPoint lean;
 @property (nonatomic) BOOL followsTilt;
 @property (nonatomic, readonly) BOOL sliding;
 @property (nonatomic, readonly) BOOL tucked;
@@ -52,7 +187,7 @@ static const CFTimeInterval kTurnSeconds = 8;   // one turn of the record
     BOOL _motionOn, _followsTilt, _tucked;
     float _seed, _spin, _turn;
     double _shown, _slideFrom, _slideAt, _offset;
-    CGPoint _tuck;
+    CGPoint _tuck, _lean;
 }
 
 - (instancetype)initWithFrame:(CGRect)frame {
@@ -87,13 +222,21 @@ static const CFTimeInterval kTurnSeconds = 8;   // one turn of the record
 - (void)setPrint:(UIImage *)print {
     _print = print;
     _picture.image = print;
+    [_metal setArtwork:print];
     [self setNeedsLayout];
 }
 
 - (void)setSeed:(float)seed {
     _seed = seed;
     _spin = seed;
+    _metal.seed = seed;
     [self setNeedsLayout];
+}
+
+- (void)setLean:(CGPoint)lean {
+    _lean = lean;
+    // The shader's light is in disc space, y up; the pan's y is down.
+    _metal.tilt = (simd_float2){(float)lean.x, (float)-lean.y};
 }
 
 - (void)setFollowsTilt:(BOOL)followsTilt {
@@ -152,7 +295,11 @@ static const CFTimeInterval kTurnSeconds = 8;   // one turn of the record
     _shadow.shadowPath = [UIBezierPath bezierPathWithOvalInRect:body].CGPath;
     CGFloat scale = 1 - 0.25 * (1 - _shown);
     _body.transform = CGAffineTransformConcat(CGAffineTransformMakeRotation(_turn), CGAffineTransformMakeScale(scale, scale));
-    _metal.transform = _body.transform;
+    // The disc shader turns the print itself (u.rot), so the metal layer only takes the scale: its
+    // light stays where the finger and the screen put it.
+    _metal.transform = CGAffineTransformMakeScale(scale, scale);
+    _picture.hidden = _metal.drawing;
+    [_metal drawAtTurn:_turn];
 }
 
 - (void)drawNow {
@@ -266,6 +413,7 @@ static const CFTimeInterval kTurnSeconds = 8;   // one turn of the record
     CGFloat side = [self side];
     _disc.frame = CGRectMake((CGRectGetWidth(self.bounds) - side) / 2, (CGRectGetHeight(self.bounds) - side) / 2, side, side);
     _disc.transform = CGAffineTransformMakeRotation(_lean.x * 0.2);
+    _disc.lean = _lean;
 }
 
 - (void)open {

@@ -32,6 +32,8 @@ extern NSNotificationName const SGRThemeChangedNotification;
 @property (nonatomic, copy) NSDictionary *overrides;
 @property (nonatomic, strong) id pageBackground;
 @property (nonatomic, copy) NSDictionary *pagePerPage;
+// The out-of-box theme, Chroma's `chroma.black`: a black page with the #2F5BFF accent seed.
++ (instancetype)blackTheme;
 - (NSDictionary *)JSONObject;
 - (NSData *)JSONData;
 + (instancetype)themeFromJSONData:(NSData *)data error:(NSError **)error;

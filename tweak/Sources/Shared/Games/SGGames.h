@@ -14,7 +14,6 @@
 #define SGKeyGamesBest @"spotifyglass.playlistGames.best"
 #define SGKeyGamesPuzzleSize @"spotifyglass.playlistGames.puzzle.size"
 #define SGKeyGamesLyricMusic @"spotifyglass.playlistGames.lyric.music"
-#define SGKeyGamesCardMove @"spotifyglass.card.move"
 
 #import <UIKit/UIKit.h>
 

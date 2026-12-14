@@ -11,6 +11,14 @@
 // accessibility reads are main thread only.
 #import <UIKit/UIKit.h>
 
+// The glass look (Appearance). Chroma's names and defaults: style 0 (Regular), tint 0 (None), touch
+// on, and a tab bar glass colour that is clear until picked.
+#define SGRKeyGlassStyle @"spotifyglass.redesign.glass.style"
+#define SGRKeyGlassTint @"spotifyglass.redesign.glass.tint"
+#define SGRKeyGlassTouch @"spotifyglass.redesign.glass.touch"
+#define SGRKeyChromeTone @"spotifyglass.redesign.chromeTone"
+#define SGRKeyTabBarGlassColor @"spotifyglass.redesign.tabbar.glassColor"
+
 extern const CGFloat SGRSideMargin;      // 16, the page's side margin
 extern const CGFloat SGRGrid;            // 8, every gap is a multiple of it
 extern const CGFloat SGRRadiusArtwork;   // 12, the player's cover
@@ -30,6 +38,28 @@ UIColor *SGRAccent(void);       // the accent colour of Appearance, else Spotify
 UIColor *SGRNeutralField(void); // #121212, the field before a colour arrives; SGRAmoled.x turns it black
 // Where glass cannot be (Reduce Transparency), the shape it would have had: white 16% over the field.
 UIColor *SGRSolidGlassFill(void);
+
+// The glass material picked in Appearance, its tint and whether the glass reacts to touch. The
+// defaults are Chroma's: Regular, no tint, touch on. Read per call, so a shape rebuilt after a
+// change picks them up; switches are still read once at launch elsewhere.
+typedef NS_ENUM(NSInteger, SGRGlassLook) {
+    SGRGlassLookRegular = 0,   // UIGlassEffectStyleRegular
+    SGRGlassLookClear = 1,     // UIGlassEffectStyleClear
+};
+typedef NS_ENUM(NSInteger, SGRGlassTint) {
+    SGRGlassTintNone = 0,
+    SGRGlassTintLight = 1,
+    SGRGlassTintDark = 2,
+};
+SGRGlassLook SGRGlassLookStyle(void);
+SGRGlassTint SGRGlassTintChoice(void);
+BOOL SGRGlassTouchEnabled(void);
+// The tint the glass draws with: nil for None, white for Light, black for Dark.
+UIColor *SGRGlassTintColor(void);
+// The tone of the chrome, 0 when unset. Chroma's value for it was not isolated from the binary.
+CGFloat SGRChromeTone(void);
+// The tab bar's glass colour, #AARRGGBB as Chroma stores it (default 0, clear); nil when clear.
+UIColor *SGRTabBarGlassColor(void);
 // A content surface on the field (a card), a step lighter than the field it sits on.
 UIColor *SGRElevated(UIColor *field);
 // The line between two rows of a list, drawn a pixel thick from the text's leading edge: white 12%, 20% with

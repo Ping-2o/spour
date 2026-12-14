@@ -488,7 +488,7 @@ static NSString *const kBandItem = @"band";
     if ([item isEqualToString:kLinkItem]) return _draft[SGRNavbarURI];
     if ([item isEqualToString:kKeyboardItem]) return SGFlag(SGRKeyNavbarSearchKeyboard, NO) ? @"On" : @"Off";
     if ([item isEqualToString:kCompactItem]) return SGFlag(SGRKeyCustomTabCompact, NO) ? @"On" : @"Off";
-    if ([item isEqualToString:kTintItem]) return SGFlag(@"spotifyglass.redesign.tab.tint", NO) ? @"On" : @"Off";
+    if ([item isEqualToString:kTintItem]) return SGFlag(SGRKeyTabTint, NO) ? @"On" : @"Off";
     return nil;
 }
 
@@ -586,7 +586,7 @@ static NSString *const kBandItem = @"band";
     } else if ([item isEqualToString:kCompactItem]) {
         SGSetEnabled(SGRKeyCustomTabCompact, !SGFlag(SGRKeyCustomTabCompact, NO));
     } else if ([item isEqualToString:kTintItem]) {
-        NSString *key = @"spotifyglass.redesign.tab.tint";
+        NSString *key = SGRKeyTabTint;
         SGSetEnabled(key, !SGFlag(key, NO));
     } else if ([item isEqualToString:kStockItem]) {
         [_draft removeObjectForKey:SGRNavbarIcon];

@@ -9,13 +9,19 @@
 // thread only.
 #import <UIKit/UIKit.h>
 
+@class SGShaderParam, SGShaderText, SGShaderImage;
+
 #define SGRKeyLogoOwn @"spotifyglass.redesign.logoOwn"
 #define SGRKeyLogoOwnShares @"spotifyglass.redesign.logoOwnShares"
 #define SGRKeyLogoOwnRules @"spotifyglass.redesign.logoOwnRules"
 #define SGRKeyLogoPicks @"spotifyglass.redesign.logoPicks"
-#define SGRKeyLogoShader @"spotifyglass.logoShader"
-#define SGRKeyLogoEditor @"spotifyglass.logo-editor"
-#define SGRKeyLogoEditorFit @"spotifyglass.logo-editor.fit"
+#define SGRKeyLogoShader @"spotifyglass.redesign.logoShader"
+#define SGRKeyLogoEditor @"spotifyglass.redesign.logo-editor"
+#define SGRKeyLogoEditorFit @"spotifyglass.redesign.logo-editor.fit"
+// What they were called before they took the redesign prefix; the Covers & looks page moves them over.
+#define SGRKeyLogoShaderWas @"spotifyglass.logoShader"
+#define SGRKeyLogoEditorWas @"spotifyglass.logo-editor"
+#define SGRKeyLogoEditorFitWas @"spotifyglass.logo-editor.fit"
 
 BOOL SGRLogoOwnEnabled(void);
 BOOL SGRLogoOwnSharesEnabled(void);
@@ -67,6 +73,10 @@ BOOL SGRLogoOwnSharesEnabled(void);
 @property (nonatomic, copy) NSArray *params;
 @property (nonatomic) double pad;
 @property (nonatomic, assign) const char *msl;
+// The inputs the shader's manifest declares, as the shared parameter model reads them.
+@property (nonatomic, readonly) NSArray<SGShaderParam *> *paramInputs;
+@property (nonatomic, readonly) NSArray<SGShaderText *> *textInputs;
+@property (nonatomic, readonly) NSArray<SGShaderImage *> *imageInputs;
 - (NSString *)labelOfParam:(NSString *)param;
 - (NSString *)labelOfOption:(NSString *)option;
 - (BOOL)matches:(NSString *)text;
@@ -74,12 +84,14 @@ BOOL SGRLogoOwnSharesEnabled(void);
 + (NSArray<SGLogoShaderPreset *> *)builtInPresets;
 @end
 
-// Draws a logo through a shader. Spour has no Metal shader pipeline of its own here, so this draws
-// the logo with its key colour and a light sweep, keeps the shader's clock and level, and answers the
-// same questions (allowed, held, on screen) the real one would. A device check is needed for the
-// Metal path.
+// Draws a logo through a shader. A preset named from Chroma's catalog is resolved through
+// SGShaderCatalog and drawn by Chroma's own Metal program (logo texture at slot 10); when the
+// shader cannot be compiled the view falls back to drawing the logo with its key colour and a light
+// sweep, and the reason is logged. The shader's clock, level and screen questions are the same
+// either way.
 @interface SGLogoShaderView : UIView
 @property (nonatomic, readonly) BOOL drawing;
+@property (nonatomic, readonly) BOOL usingShader;   // YES when the Metal program draws, not the stand-in
 @property (nonatomic) double pad;
 @property (nonatomic, readonly) BOOL externalClock;
 @property (nonatomic, readonly) BOOL paused;

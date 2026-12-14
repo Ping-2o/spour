@@ -10,3 +10,12 @@ __weak UIView *sgr_playlistRoot = nil;
 // Redesigned/Kit/SGRBridges.x: SGRField.m asks whether the player is opening or closing for its moving field.
 BOOL SGRPlayerIsTransitioning(void) { return NO; }
 void SGRObservePlayerTransition(id owner, void (^began)(id owner), void (^ended)(id owner)) {}
+
+// Redesigned/Games/SGGamesSheet.m: the games a playlist's ⋯ menu opens; the harness only taps the row.
+@interface SGGamesSheet : UIViewController
+- (instancetype)initWithSource:(UIView *)source;
+@end
+
+@implementation SGGamesSheet
+- (instancetype)initWithSource:(UIView *)source { return [self initWithNibName:nil bundle:nil]; }
+@end

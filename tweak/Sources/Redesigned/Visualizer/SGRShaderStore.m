@@ -2,7 +2,9 @@
 #import "SGRShaderPicker.h"
 #import "Shared/Visualizer/Visualizer.h"
 #import "Shared/Visualizer/ShaderImages.h"
+#import "Shared/Shader/SGShaderCatalog.h"
 #import "Settings/SGPageStyle.h"
+#import "VisualizerKeys.h"
 #import "Core/SGCore.h"
 
 static id<SGRShaderStoreServer> SGRShaderServer;
@@ -25,7 +27,18 @@ static id<SGRShaderStoreServer> SGRShaderServer;
         return [[SGRShaderPicker alloc] initWithSource:@"Recent" edit:NO];
     });
     recent.value = ^NSString *{ return [NSString stringWithFormat:@"%lu", (unsigned long)SGVisualizerList(SGKeyVisualizerRecent).count]; };
-    [sections addObject:SGSection(@"Shaders", @[all, recent])];
+    SGModRow *bar = SGPageRow(@"Tab bar shader", ^UIViewController *{
+        SGRShaderPicker *picker = [[SGRShaderPicker alloc] initWithSource:@"Tab bar" edit:NO];
+        picker.catalogKind = @"bar";
+        picker.selection = ^NSString *{ return SGRBarShaderID(); };
+        picker.chosen = ^(NSString *identifier) { SGRSetBarShaderID(identifier); };
+        return picker;
+    });
+    bar.value = ^NSString *{
+        SGShaderEntry *entry = [SGShaderCatalog.sharedCatalog entryNamed:SGRBarShaderID()];
+        return entry.displayName ?: entry.name ?: @"Waveform";
+    };
+    [sections addObject:SGSection(@"Shaders", @[all, recent, bar])];
 
     SGModRow *favourites = SGPageRow(@"Favourites", ^UIViewController *{
         return [[SGRShaderPicker alloc] initWithSource:@"Favourites" edit:YES];

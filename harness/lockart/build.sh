@@ -13,5 +13,5 @@ xcrun clang -fobjc-arc -g -O1 -mmacosx-version-min=26.0 \
     "$SRC/Shared/LockScreenArtwork/LockScreenArtwork.m" \
     "$SRC/Shared/LockScreenArtwork/SGArtworkFile.m" \
     "$SRC/Shared/LockScreenArtwork/SGCanvas.m" \
-    "$SRC/Shared/Lyrics/Protobuf.m" \
+    "$SRC/Shared/AdBlock/Protobuf.m" \
     -o "$HERE/build/lockart"

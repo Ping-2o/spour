@@ -19,6 +19,9 @@ static SGModRow *noteRow(NSString *title, NSString *key) {
 }
 
 UIViewController *SGRCoversLooksSettingsPage(void) {
+    SGMigrateKey(SGRKeyLogoShaderWas, SGRKeyLogoShader);
+    SGMigrateKey(SGRKeyLogoEditorWas, SGRKeyLogoEditor);
+    SGMigrateKey(SGRKeyLogoEditorFitWas, SGRKeyLogoEditorFit);
     NSArray<SGModSection *> *sections = @[
         SGNotedSection(@"Covers", @[
             SGOptionRow(@"Own covers", @"Use the covers you add instead of Spotify's", SGRKeyCoverOwn),

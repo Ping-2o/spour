@@ -18,8 +18,10 @@ static const uint32_t kGreens[] = {0x1ED760, 0x1DB954};
 static NSInteger sg_accent = -1;   // 0xRRGGBB once chosen, read at launch
 static NSInteger sg_auto = -1;     // the playing cover's colour, while the auto switch is on
 
-// The redesign's own green until another is picked; Spotify's is a pick of its own, stored as -1.
-static const NSInteger kDefaultAccent = 0x37F200;
+// The redesign's own accent until another is picked: Chroma draws #2F5BFF when the key is unset
+// (its accessor default is -1, and the unset path loads 47/91/255). Spotify's green is a pick of
+// its own, stored as -1, and the native look keeps its green.
+static const NSInteger kDefaultAccent = 0x2F5BFF;
 
 static NSInteger chosen(void) {
     NSInteger rgb = SGInt(SGRKeyAccent, kDefaultAccent);

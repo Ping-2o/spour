@@ -1204,6 +1204,7 @@ typedef NS_ENUM(NSInteger, SGRUpNextCapsule) {
         __weak SGRUpNextContent *weakSelf = self;
         _sleepTimer = [NSTimer scheduledTimerWithTimeInterval:_sleepMinutes * 60 repeats:NO block:^(NSTimer *timer) {
             SGRUpNextContent *strongSelf = weakSelf;
+            if (!strongSelf) return;
             [SGPlayer() pause:nil];
             strongSelf->_sleepMinutes = 0;
             [strongSelf toast:@"Sleep timer ended, Spotify paused"];

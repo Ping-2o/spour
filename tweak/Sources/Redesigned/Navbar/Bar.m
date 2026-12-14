@@ -18,6 +18,45 @@ static const CGFloat kSGRRowHeight = 49;
 static const CGFloat kSGRTabIcon = 24;
 static const CGFloat kSGRIslandRadius = 24;
 static char kGlassKey;
+static char kChromeFilmKey;
+
+// One film carries both Appearance keys: the tab bar glass colour Chroma stores (#AARRGGBB) and
+// the chrome tone, read here as a black veil over it (0 leaves it as drawn, 1 is black; clamped).
+// A tone over a colour is composited first, so a single view shows both.
+static UIColor *chromeFilmColor(void) {
+    UIColor *color = SGRTabBarGlassColor();
+    CGFloat tone = MAX(0, MIN(1, SGRChromeTone()));
+    if (tone <= 0) return color;
+    if (!color) return [UIColor colorWithWhite:0 alpha:tone];
+    CGFloat r = 0, g = 0, b = 0, a = 0;
+    if (![color getRed:&r green:&g blue:&b alpha:&a]) return [UIColor colorWithWhite:0 alpha:tone];
+    CGFloat outA = tone + a * (1 - tone);
+    if (outA <= 0) return nil;
+    CGFloat keep = a * (1 - tone) / outA;
+    return [UIColor colorWithRed:r * keep green:g * keep blue:b * keep alpha:outA];
+}
+
+// The film sits over `host`'s glass and is read again on every layout, so a change picked in
+// Appearance reaches the bar the next time it lays out.
+static void applyChromeFilm(UIView *host) {
+    if (!host) return;
+    UIView *film = objc_getAssociatedObject(host, &kChromeFilmKey);
+    UIColor *color = chromeFilmColor();
+    if (!color) {
+        film.hidden = YES;
+        return;
+    }
+    if (!film) {
+        film = [UIView new];
+        film.userInteractionEnabled = NO;
+        film.autoresizingMask = UIViewAutoresizingFlexibleWidth | UIViewAutoresizingFlexibleHeight;
+        objc_setAssociatedObject(host, &kChromeFilmKey, film, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+    }
+    film.backgroundColor = color;
+    film.hidden = NO;
+    if (film.superview != host) [host addSubview:film];
+    if (!CGRectEqualToRect(film.frame, host.bounds)) film.frame = host.bounds;
+}
 
 #pragma mark - SGRBarTabContent
 
@@ -103,10 +142,15 @@ static char kGlassKey;
 }
 
 - (void)showLit {
-    _glyph.image = _lit ? (_selectedImage ?: _image) : _image;
-    _label.textColor = _lit ? SGRPrimary() : SGRSecondary();
-    _twin->_glyph.image = _glyph.image;
-    _twin->_label.textColor = _label.textColor;
+    UIImage *image = _lit ? (_selectedImage ?: _image) : _image;
+    UIColor *color = _lit ? SGRPrimary() : SGRSecondary();
+    self.glyph.image = image;
+    self.label.textColor = color;
+    // The twin is weak and is only made once the bar has a host (makeTwinIn:), so it can be nil
+    // here: hold it once and go through the accessors, which are a no-op on nil.
+    SGRBarTabView *twin = self.twin;
+    twin.glyph.image = image;
+    twin.label.textColor = color;
 }
 
 - (void)setPreviewing:(BOOL)previewing {
@@ -195,6 +239,15 @@ static char kGlassKey;
 - (void)reset {
     _touch = nil;
     [super reset];
+}
+
+// Tracking begins on touch down; it must neither stop the hold from firing nor be stopped by it.
+- (BOOL)canPreventGestureRecognizer:(UIGestureRecognizer *)recognizer {
+    return NO;
+}
+
+- (BOOL)canBePreventedByGestureRecognizer:(UIGestureRecognizer *)recognizer {
+    return NO;
 }
 
 @end
@@ -318,11 +371,18 @@ static char kGlassKey;
 
     _tracker = [SGRBarTouchTracker new];
     _tracker.delegate = self;
+    // Without this target the tracker only watched: every tap died on the bar and no tab was
+    // ever picked (device report: taps on Home/Search/Your Library did nothing).
+    [_tracker addTarget:self action:@selector(tracked:)];
+    // The tracker begins on touch down; it must not cancel the touches the hold and the tab
+    // views still want.
+    _tracker.cancelsTouchesInView = NO;
     [self addGestureRecognizer:_tracker];
 
     _hold = [[UILongPressGestureRecognizer alloc] initWithTarget:self action:@selector(held:)];
     _hold.delegate = self;
     _hold.minimumPressDuration = 0.45;
+    _hold.delaysTouchesBegan = NO;
     [self addGestureRecognizer:_hold];
 
     _tick = [UISelectionFeedbackGenerator new];
@@ -611,6 +671,8 @@ void SGRBarComputePlan(SGRBarPlan *plan, SGRBarState *state, SGRBarInput input, 
     _tabRow.frame = self.bounds;
     [self replanIfNeeded];
     [self applyPlan];
+    applyChromeFilm(_container.contentView);
+    for (NSUInteger i = 0; i < SGRBarMaxIslands; i++) applyChromeFilm([_islands boxOfPiece:(NSInteger)i]);
     [self syncShader];
     [self placeShader];
 }

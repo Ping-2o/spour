@@ -38,6 +38,8 @@ extern NSString *const SGBugRecordingStopped;
 // the framework is there (iOS 14+), and it holds the last few payloads in the defaults.
 extern NSString *const SGCrashReportedNotification;
 extern NSString *const SGKeyCrashReport;
+// Set by the crash question's "Don't ask again": it is not shown after the next crash either.
+extern NSString *const SGKeyCrashDontAsk;
 
 @interface SGCrashWatcher : NSObject
 @property (class, readonly) SGCrashWatcher *shared;

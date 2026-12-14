@@ -58,9 +58,8 @@ static NSString *glyphName(UIView *iconView) {
     Ivar *ivars = class_copyIvarList(iconView.class, &count);
     NSString *found = nil;
     for (unsigned int i = 0; i < count && !found; i++) {
-        const char *type = ivar_getTypeEncoding(ivars[i]);
-        if (!type || type[0] != '@') continue;
-        id value = object_getIvar(iconView, ivars[i]);
+        // An empty encoding is a Swift enum/struct/scalar, not an object: never retain it.
+        id value = SGCheckedObjectIvar(iconView, ivars[i], nil);
         if (![value respondsToSelector:@selector(name)]) continue;
         NSString *name = [value name];
         if ([name isKindOfClass:NSString.class] && name.length) found = name;

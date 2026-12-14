@@ -3,17 +3,18 @@
 #import "SGRShaderParamControl.h"
 #import "Shared/Visualizer/Visualizer.h"
 #import "Shared/Visualizer/VisualizerView.h"
+#import "Shared/Shader/SGShaderCatalog.h"
 #import "Redesigned/Kit/SGRAccent.h"
 #import "Settings/SGPageStyle.h"
 #import "VisualizerKeys.h"
 #import "Core/SGCore.h"
 
-// A page of the selected shader's parameters, one control each, guessed from the stored value's
-// kind: a number that is only 0 or 1 is a switch, a number a slider, a "#RRGGBBAA" string a colour
-// and anything else a choice of one. The manifest that says exactly what each is belongs to the
-// shader store, which is not here.
+// A page of the selected shader's parameters, one control each: from the manifest when the catalog
+// describes them, else guessed from the stored value's kind: a number that is only 0 or 1 is a
+// switch, a number a slider, a "#RRGGBBAA" string a colour and anything else a choice of one.
 @interface SGRShaderParamsPage : UIViewController
 @property (nonatomic, copy) NSString *shader;
+@property (nonatomic, copy) NSArray<SGShaderParam *> *params;
 @property (nonatomic, copy) NSDictionary<NSString *, id> *values;
 @end
 
@@ -41,6 +42,13 @@
         [stack.bottomAnchor constraintEqualToAnchor:scroll.bottomAnchor constant:-24],
         [stack.widthAnchor constraintEqualToAnchor:scroll.widthAnchor constant:-40],
     ]];
+    if (_params.count) {
+        for (SGShaderParam *param in _params) {
+            SGRShaderParamControl *control = [[SGRShaderParamControl alloc] initWithShader:_shader param:param];
+            [stack addArrangedSubview:control];
+        }
+        return;
+    }
     if (!_values.count) {
         UILabel *empty = [UILabel new];
         empty.text = @"This shader has no adjustable parameters.";
@@ -79,22 +87,50 @@ static void note(NSNotificationName name) {
 }
 
 static SGModRow *shaderRow(void) {
-    SGModRow *row = SGPageRow(@"Shader", ^UIViewController *{
-        return [[SGRShaderPicker alloc] initWithSource:@"All" edit:NO];
+    SGModRow *row = SGPageRow(@"Scene shader", ^UIViewController *{
+        SGRShaderPicker *picker = [[SGRShaderPicker alloc] initWithSource:@"Scenes" edit:NO];
+        picker.catalogKind = @"scene";
+        picker.selection = ^NSString *{ return SGRSceneShaderID(); };
+        return picker;
     });
-    row.value = ^NSString *{ return SGVisualizerShaderID() ?: @"Default"; };
+    row.value = ^NSString *{
+        SGShaderEntry *entry = [SGShaderCatalog.sharedCatalog entryNamed:SGRSceneShaderID()];
+        return entry.displayName ?: entry.name ?: @"Bars";
+    };
     row.symbol = @"sparkles";
+    return row;
+}
+
+static SGModRow *barShaderRow(void) {
+    SGModRow *row = SGPageRow(@"Tab bar shader style", ^UIViewController *{
+        SGRShaderPicker *picker = [[SGRShaderPicker alloc] initWithSource:@"Tab bar" edit:NO];
+        picker.catalogKind = @"bar";
+        picker.selection = ^NSString *{ return SGRBarShaderID(); };
+        picker.chosen = ^(NSString *identifier) { SGRSetBarShaderID(identifier); };
+        return picker;
+    });
+    row.value = ^NSString *{
+        SGShaderEntry *entry = [SGShaderCatalog.sharedCatalog entryNamed:SGRBarShaderID()];
+        return entry.displayName ?: entry.name ?: @"Waveform";
+    };
+    row.symbol = @"rectangle.3.group";
     return row;
 }
 
 static SGModRow *paramsRow(void) {
     SGModRow *row = SGPageRow(@"Shader settings", ^UIViewController *{
+        SGShaderEntry *entry = [SGShaderCatalog.sharedCatalog entryNamed:SGRSceneShaderID()];
         SGRShaderParamsPage *page = [SGRShaderParamsPage new];
-        page.shader = SGVisualizerShaderID() ?: @"default";
+        page.shader = entry.name ?: @"Bars";
+        page.params = entry.params;
         page.values = SGVisualizerParams();
         return page;
     });
-    row.value = ^NSString *{ return [NSString stringWithFormat:@"%lu", (unsigned long)SGVisualizerParams().count]; };
+    row.value = ^NSString *{
+        SGShaderEntry *entry = [SGShaderCatalog.sharedCatalog entryNamed:SGRSceneShaderID()];
+        NSUInteger count = entry.params.count ?: SGVisualizerParams().count;
+        return [NSString stringWithFormat:@"%lu", (unsigned long)count];
+    };
     row.symbol = @"slider.horizontal.3";
     return row;
 }
@@ -133,6 +169,7 @@ static SGModSection *shaderSection(void) {
     apple.changed = ^(BOOL on) { note(SGRFluidLookDidChangeNotification); };
     return SGNotedSection(@"Shader looks", @[
         barSwitch(@"Tab bar shader", SGRKeyBarShader),
+        barShaderRow(),
         barSwitch(@"Preview on the bar", SGRKeyBarShaderDemo),
         barSwitch(@"Show shader store", SGRKeyBarShaderStoreShown),
         barSwitch(@"Shaders allowed", SGRKeyBarShadersGate),

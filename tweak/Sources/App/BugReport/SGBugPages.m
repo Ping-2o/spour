@@ -90,6 +90,7 @@
     UIButton *_stop;
     NSTimer *_timer;
     double _seconds;
+    id _stoppedObserver;
 }
 
 + (instancetype)pill {
@@ -131,9 +132,13 @@
     self.rootViewController = root;
     self.hidden = YES;
     __weak typeof(self) weakSelf = self;
-    [NSNotificationCenter.defaultCenter addObserverForName:SGBugRecordingStopped object:nil queue:NSOperationQueue.mainQueue
+    _stoppedObserver = [NSNotificationCenter.defaultCenter addObserverForName:SGBugRecordingStopped object:nil queue:NSOperationQueue.mainQueue
         usingBlock:^(NSNotification *note) { [weakSelf hide]; }];
     return self;
+}
+
+- (void)dealloc {
+    if (_stoppedObserver) [NSNotificationCenter.defaultCenter removeObserver:_stoppedObserver];
 }
 
 - (void)showWithSeconds:(double)seconds {
@@ -970,7 +975,7 @@
 }
 
 - (void)decline {
-    [NSUserDefaults.standardUserDefaults setBool:YES forKey:@"spotifyglass.crash.dontAsk"];
+    [NSUserDefaults.standardUserDefaults setBool:YES forKey:SGKeyCrashDontAsk];
     [SGCrashWatcher clearLastCrash];
     [self dismissViewControllerAnimated:YES completion:nil];
 }
@@ -987,6 +992,7 @@ UIViewController *SGSentReportsViewController(void) {
 }
 
 UIViewController *SGCrashReportPage(void) {
+    if ([NSUserDefaults.standardUserDefaults boolForKey:SGKeyCrashDontAsk]) return nil;
     if (![SGCrashWatcher lastCrashNote]) return nil;
     return [[SGBugReportNavigation alloc] initWithRootViewController:[[SGCrashReportController alloc] init]];
 }

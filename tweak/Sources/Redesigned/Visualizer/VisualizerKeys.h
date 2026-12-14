@@ -5,6 +5,7 @@
 #import <UIKit/UIKit.h>
 
 #define SGRKeyBarShader            @"spotifyglass.redesign.tabbar.shader"
+#define SGRKeyBarShaderID          @"spotifyglass.redesign.tabbar.shaderID"
 #define SGRKeyBarShaderDemo        @"spotifyglass.redesign.tabbar.shaderDemo"
 #define SGRKeyBarShaderStoreShown  @"spotifyglass.redesign.tabbar.shaderStoreShown"
 #define SGRKeyBarShadersGate       @"spotifyglass.redesign.tabbar.shaders.gate"
@@ -35,3 +36,10 @@ BOOL SGRWarpOn(void);
 BOOL SGRBarShaderOn(void);
 // Whether the tab bar shader may be shown at all: the gate is on and a shader is picked.
 BOOL SGRBarShaderAllowed(void);
+
+// The shader each picker chose, by Chroma catalog name: the tab bar's (BarWaveform when none) and
+// the Visualizer's scene (Bars when none or when the stored one is gone). Setting one posts the
+// matching change notification so the drawn layers reload at once.
+NSString *SGRBarShaderID(void);
+void SGRSetBarShaderID(NSString *identifier);
+NSString *SGRSceneShaderID(void);

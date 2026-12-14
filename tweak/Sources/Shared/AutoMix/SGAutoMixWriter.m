@@ -12,11 +12,16 @@
 #import "SGAutoMixCrossfade.h"
 #import "SGAutoMixRemoteConfig.h"
 #import "Core/SGCore.h"
+#import <os/lock.h>
 
 static SGAutoMixContextWriter sgContextWriter;
+static os_unfair_lock sgContextWriterLock = OS_UNFAIR_LOCK_INIT;
 
 void SGAutoMixSetContextWriter(SGAutoMixContextWriter writer) {
-    sgContextWriter = [writer copy];
+    SGAutoMixContextWriter copy = [writer copy];
+    os_unfair_lock_lock(&sgContextWriterLock);
+    sgContextWriter = copy;
+    os_unfair_lock_unlock(&sgContextWriterLock);
 }
 
 // MARK: - Reading the plan
@@ -203,13 +208,16 @@ void SGAutoMixWritePlan(NSDictionary *plan, SGAMXTrack *from, SGAMXTrack *to) {
     }
 
     NSString *transitionURI = keys[@"automix.transition_uri"];
-    if (!sgContextWriter) {
+    os_unfair_lock_lock(&sgContextWriterLock);
+    SGAutoMixContextWriter writer = sgContextWriter;
+    os_unfair_lock_unlock(&sgContextWriterLock);
+    if (!writer) {
         // The ESP queue/context hooks are Spotify-private and not ported: keep the keys and say so.
         SGLog(@"AutoMix: not written: no context player (%@)", transitionURI ?: @"no transition URI");
         return;
     }
     NSString *error = nil;
-    if (sgContextWriter(keys, transitionURI, &error)) {
+    if (writer(keys, transitionURI, &error)) {
         SGLog(@"AutoMix: written: through context replay");
     } else {
         SGSetEnabled(SGKeyAutoMixQueueDropsKeys, YES);

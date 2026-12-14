@@ -2,6 +2,7 @@
 #import "VisualizerView.h"
 #import "ShaderImages.h"
 #import "Core/SGCore.h"
+#import <dlfcn.h>
 
 // The default mark shader: a soft ring with a highlight that follows the tilt, and for the glass
 // mark a base and a shape image shifted by the tilt.
@@ -53,9 +54,57 @@ static id<MTLLibrary> SGMarkLibrary(id<MTLDevice> device) {
     return library;
 }
 
-static id<MTLRenderPipelineState> SGMarkPipeline(id<MTLDevice> device, id<MTLLibrary> library, NSString *fragment, BOOL blend) {
-    id<MTLFunction> vertex = [library newFunctionWithName:@"markVertex"];
-    id<MTLFunction> function = [library newFunctionWithName:fragment];
+// Chroma's own inline MSL travels in the tweak's bundle under Chroma/Shaders/Inline (its record is
+// Inline/manifest.json). SGShaderCatalog resolves the same bundle for the named shaders; this is the
+// small lookup for the inline ones, which are not registry entries.
+static NSString *SGMarkInlineSource(NSString *name) {
+    NSMutableArray<NSString *> *directories = [NSMutableArray array];
+    for (NSString *root in @[@"/Library/Application Support/spotifyglass/spotifyglass.bundle",
+                            @"/var/jb/Library/Application Support/spotifyglass/spotifyglass.bundle"]) {
+        [directories addObject:[root stringByAppendingPathComponent:@"Chroma/Shaders/Inline"]];
+    }
+    Dl_info info = {0};
+    if (dladdr((const void *)&SGMarkInlineSource, &info) && info.dli_fname) {
+        NSString *dir = [NSString stringWithUTF8String:info.dli_fname].stringByDeletingLastPathComponent;
+        [directories addObject:[dir stringByAppendingPathComponent:@"spotifyglass.bundle/Chroma/Shaders/Inline"]];
+        [directories addObject:[dir stringByAppendingPathComponent:@"Chroma/Shaders/Inline"]];
+    }
+    [directories addObject:@"tweak/Resources/Chroma/Shaders/Inline"];
+    [directories addObject:@"Resources/Chroma/Shaders/Inline"];
+    for (NSString *directory in directories) {
+        NSString *source = [NSString stringWithContentsOfFile:[directory stringByAppendingPathComponent:name]
+                                                     encoding:NSUTF8StringEncoding error:nil];
+        if (source.length) return source;
+    }
+    return nil;
+}
+
+// Chroma's GlassUniforms, byte for byte (Inline/Mark/GlassMark.metal): a scratch metal build with
+// __builtin_offsetof static_asserts pins time 8, strength 16, spot 32, tapTime 40, tap 48, lamp 56,
+// frame 64 and the size 80, and SGGlassShaderUniforms below repeats them.
+typedef struct {
+    simd_float2 tilt;      // 0
+    float time;            // 8
+    float aspect;          // 12
+    float strength;        // 16
+    float leanGain;        // 20
+    float shiftGain;       // 24
+    float limit;           // 28
+    float spot;            // 32
+    float sparkle;         // 36
+    float tapTime;         // 40
+    float seeThrough;      // 44
+    simd_float2 tap;       // 48
+    float lamp;            // 56
+    float pad2;            // 60
+    simd_float4 frame;     // 64
+} SGGlassShaderUniforms;
+
+static id<MTLRenderPipelineState> SGMarkPipeline(id<MTLDevice> device, id<MTLLibrary> library,
+                                                 NSString *vertexName, NSString *fragmentName,
+                                                 BOOL blend, BOOL premultiplied) {
+    id<MTLFunction> vertex = [library newFunctionWithName:vertexName];
+    id<MTLFunction> function = [library newFunctionWithName:fragmentName];
     if (!vertex || !function) return nil;
     MTLRenderPipelineDescriptor *descriptor = [MTLRenderPipelineDescriptor new];
     descriptor.vertexFunction = vertex;
@@ -63,7 +112,7 @@ static id<MTLRenderPipelineState> SGMarkPipeline(id<MTLDevice> device, id<MTLLib
     descriptor.colorAttachments[0].pixelFormat = MTLPixelFormatBGRA8Unorm;
     if (blend) {
         descriptor.colorAttachments[0].blendingEnabled = YES;
-        descriptor.colorAttachments[0].sourceRGBBlendFactor = MTLBlendFactorSourceAlpha;
+        descriptor.colorAttachments[0].sourceRGBBlendFactor = premultiplied ? MTLBlendFactorOne : MTLBlendFactorSourceAlpha;
         descriptor.colorAttachments[0].destinationRGBBlendFactor = MTLBlendFactorOneMinusSourceAlpha;
         descriptor.colorAttachments[0].sourceAlphaBlendFactor = MTLBlendFactorOne;
         descriptor.colorAttachments[0].destinationAlphaBlendFactor = MTLBlendFactorOneMinusSourceAlpha;
@@ -80,7 +129,7 @@ static id<MTLRenderPipelineState> SGMarkPipeline(id<MTLDevice> device, id<MTLLib
 - (instancetype)initWithDevice:(id<MTLDevice>)device done:(void (^)(BOOL))done {
     if (!(self = [super init])) return nil;
     id<MTLLibrary> library = device ? SGMarkLibrary(device) : nil;
-    _pipeline = library ? SGMarkPipeline(device, library, @"markFragment", NO) : nil;
+    _pipeline = library ? SGMarkPipeline(device, library, @"markVertex", @"markFragment", NO, NO) : nil;
     if (done) done(_pipeline != nil);
     return self;
 }
@@ -204,27 +253,54 @@ static id<MTLRenderPipelineState> SGMarkPipeline(id<MTLDevice> device, id<MTLLib
 @implementation SGGlassMarkRenderer {
     id<MTLRenderPipelineState> _pipeline;
     id<MTLTexture> _baseTexture, _shapeTexture;
+    BOOL _chroma;   // the pipeline is Chroma's own glass program, not the stand-in
 }
+
+// The lamp path and the glints sample mip levels of the base, so give it the whole pyramid.
+static void SGGlassGenerateMips(id<MTLDevice> device, id<MTLCommandQueue> queue, id<MTLTexture> texture) {
+    if (!device || !queue || !texture || texture.mipmapLevelCount < 2) return;
+    id<MTLCommandBuffer> buffer = [queue commandBuffer];
+    id<MTLBlitCommandEncoder> blit = [buffer blitCommandEncoder];
+    [blit generateMipmapsForTexture:texture];
+    [blit endEncoding];
+    [buffer commit];
+    [buffer waitUntilCompleted];   // one-time, at init: the first draw must see the pyramid
+}
+
 - (instancetype)initWithDevice:(id<MTLDevice>)device base:(CGImageRef)base shape:(CGImageRef)shape {
     if (!(self = [super init])) return nil;
     _strength = 1; _leanGain = 1; _shiftGain = 1; _limit = 1; _lamp = 0.5;
-    id<MTLLibrary> library = device ? SGMarkLibrary(device) : nil;
-    _pipeline = library ? SGMarkPipeline(device, library, @"glassMarkFragment", YES) : nil;
-    _baseTexture = base ? SGShaderTextureFromImage(device, [UIImage imageWithCGImage:base], NO) : nil;
-    _shapeTexture = shape ? SGShaderTextureFromImage(device, [UIImage imageWithCGImage:shape], NO) : nil;
+    _tap = (simd_float2){0, 0};
+    // Chroma's glass mark first (Inline/Mark/GlassMark.metal); the small stand-in below it only draws
+    // where the resource is missing or the phone's Metal refuses the program.
+    NSString *source = device ? SGMarkInlineSource(@"Mark/GlassMark.metal") : nil;
+    NSError *error = nil;
+    id<MTLLibrary> library = source.length ? [device newLibraryWithSource:source options:nil error:&error] : nil;
+    if (library) {
+        _pipeline = SGMarkPipeline(device, library, @"glass_vertex", @"glass_fragment", YES, YES);
+        _chroma = _pipeline != nil;
+    }
+    if (!library) {
+        SGLog(@"mark: Chroma's glass shader is not available (%@), drawing the stand-in",
+              source.length ? error.localizedDescription : @"the file is not in the bundle");
+    }
+    if (!_pipeline) {
+        library = SGMarkLibrary(device);
+        _pipeline = library ? SGMarkPipeline(device, library, @"markVertex", @"glassMarkFragment", YES, NO) : nil;
+    }
+    _baseTexture = base ? SGShaderTextureFromImage(device, [UIImage imageWithCGImage:base], _chroma) : nil;
+    _shapeTexture = shape ? SGShaderTextureFromImage(device, [UIImage imageWithCGImage:shape], _chroma) : nil;
+    if (_chroma) {
+        id<MTLCommandQueue> queue = [device newCommandQueue];
+        SGGlassGenerateMips(device, queue, _baseTexture);
+        SGGlassGenerateMips(device, queue, _shapeTexture);
+    }
     return self;
 }
 
 - (void)encodeAtTime:(float)time tilt:(simd_float4)tilt clear:(BOOL)clear
               target:(id<MTLTexture>)target buffer:(id<MTLCommandBuffer>)buffer {
     if (!_pipeline || !target || !buffer) return;
-    SGMarkUniforms uniforms = {0};
-    uniforms.size = (simd_float2){(float)target.width, (float)target.height};
-    uniforms.time = time;
-    uniforms.strength = _strength;
-    uniforms.tilt = tilt;
-    uniforms.lamp = _lamp;
-    uniforms.seeThrough = _seeThrough ? 1 : 0;
     MTLRenderPassDescriptor *pass = [MTLRenderPassDescriptor renderPassDescriptor];
     pass.colorAttachments[0].texture = target;
     pass.colorAttachments[0].loadAction = clear ? MTLLoadActionClear : MTLLoadActionLoad;
@@ -232,7 +308,33 @@ static id<MTLRenderPipelineState> SGMarkPipeline(id<MTLDevice> device, id<MTLLib
     pass.colorAttachments[0].clearColor = MTLClearColorMake(0, 0, 0, 0);
     id<MTLRenderCommandEncoder> encoder = [buffer renderCommandEncoderWithDescriptor:pass];
     [encoder setRenderPipelineState:_pipeline];
-    [encoder setFragmentBytes:&uniforms length:sizeof(uniforms) atIndex:0];
+    if (_chroma) {
+        SGGlassShaderUniforms uniforms = {0};
+        uniforms.tilt = (simd_float2){tilt.x, tilt.y};
+        uniforms.time = time;
+        uniforms.aspect = (float)target.width / MAX(1, (float)target.height);
+        uniforms.strength = _strength;
+        uniforms.leanGain = _leanGain;
+        uniforms.shiftGain = _shiftGain;
+        uniforms.limit = _limit > 0 ? _limit : 1;
+        uniforms.spot = _spot ? 1 : 0;
+        uniforms.sparkle = _sparkle ? 1 : 0;
+        uniforms.tapTime = _tapTime;
+        uniforms.seeThrough = _seeThrough ? 1 : 0;
+        uniforms.tap = _tap;
+        uniforms.lamp = _lamp;
+        uniforms.frame = (simd_float4){0, 0, 1, 1};
+        [encoder setFragmentBytes:&uniforms length:sizeof(uniforms) atIndex:0];
+    } else {
+        SGMarkUniforms uniforms = {0};
+        uniforms.size = (simd_float2){(float)target.width, (float)target.height};
+        uniforms.time = time;
+        uniforms.strength = _strength;
+        uniforms.tilt = tilt;
+        uniforms.lamp = _lamp;
+        uniforms.seeThrough = _seeThrough ? 1 : 0;
+        [encoder setFragmentBytes:&uniforms length:sizeof(uniforms) atIndex:0];
+    }
     [encoder setFragmentTexture:_baseTexture atIndex:0];
     [encoder setFragmentTexture:_shapeTexture atIndex:1];
     [encoder drawPrimitives:MTLPrimitiveTypeTriangle vertexStart:0 vertexCount:3];
@@ -297,7 +399,12 @@ static id<MTLRenderPipelineState> SGMarkPipeline(id<MTLDevice> device, id<MTLLib
 
 - (void)tapped:(id)sender {
     _renderer.tapTime = 0;
-    _renderer.tap = sender;
+    if ([sender isKindOfClass:UITapGestureRecognizer.class]) {
+        CGPoint point = [(UITapGestureRecognizer *)sender locationInView:self];
+        CGSize size = self.bounds.size;
+        _renderer.tap = (simd_float2){(float)((point.x - size.width / 2) / MAX(1, size.height)),
+                                      (float)((point.y - size.height / 2) / MAX(1, size.height))};
+    }
     if (_rippleOnTap) { _level = 1; [self timed:CACurrentMediaTime()]; }
 }
 

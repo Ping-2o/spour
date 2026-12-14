@@ -22,6 +22,7 @@
 #import "Settings/SGModPage.h"
 #import "Redesigned/Kit/SGRKit.h"
 #import "Player.h"
+#import "PlayerShader.h"
 
 // Past the plane's edges: above for the pull that dismisses the player, below for the bounce at the end
 // of the cards.
@@ -29,8 +30,9 @@ static const UIEdgeInsets kBleed = {200, 0, 600, 0};
 // A cover this narrow is a placeholder glyph or the bar's, not the player's.
 static const CGFloat kCoverMinWidth = 200;
 
-static char kFieldKey, kCoverImageKey;
+static char kFieldKey, kCoverImageKey, kShaderKey;
 static __weak SGRArtworkField *sg_field;
+static __weak id sg_shaderHost;
 static __weak UIScrollView *sg_coverList;
 static __weak UIImage *sg_lastCover;
 static NSString *sg_lastCoverURI;
@@ -68,6 +70,25 @@ static SGRArtworkField *fieldIn(UIView *plane) {
     return field;
 }
 
+// The Chroma shader over the field: Cover, or the stored shader by name, when it can draw, the
+// field showing through when it cannot (the host stays hidden and logs the reason). The class is
+// looked up by name so the Player harness, which builds this file without the shader, still links.
+static void hostShader(UIView *plane) {
+    Class hostClass = NSClassFromString(@"SGRPlayerShaderHost");
+    if (!hostClass) return;
+    SGRPlayerShaderHost *host = objc_getAssociatedObject(plane, &kShaderKey);
+    if (!host) {
+        host = [[hostClass alloc] initWithFrame:plane.bounds];
+        objc_setAssociatedObject(plane, &kShaderKey, host, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+        [plane addSubview:host];
+    }
+    sg_shaderHost = host;
+    if (host.superview != plane) [plane addSubview:host];
+    else if (plane.subviews.lastObject != host) [plane bringSubviewToFront:host];
+    if (!CGRectEqualToRect(host.frame, plane.bounds)) host.frame = plane.bounds;
+    [host setArtwork:SGRNowPlayingArtwork(NULL, NULL)];
+}
+
 %hook _TtC21NowPlaying_ScrollImpl27NPVBackgroundViewController
 - (void)viewDidLayoutSubviews {
     %orig;
@@ -78,6 +99,7 @@ static SGRArtworkField *fieldIn(UIView *plane) {
     if (field.superview != plane) [plane addSubview:field];
     else if (plane.subviews.lastObject != field) [plane bringSubviewToFront:field];
     if (!CGRectEqualToRect(field.frame, plane.bounds)) field.frame = plane.bounds;
+    hostShader(plane);
 }
 
 - (void)backgroundViewModel:(id)model didChangeColor:(id)color playerState:(id)state {
@@ -184,6 +206,7 @@ static SGRPlayerCoverWatcher *sg_coverWatcher;
     SGAddPlayerStateObserver(sg_coverWatcher);
     [NSNotificationCenter.defaultCenter addObserverForName:SGRNowPlayingArtworkDidChangeNotification object:nil queue:nil usingBlock:^(NSNotification *note) {
         showArtwork(sg_field, YES);
+        [sg_shaderHost setArtwork:SGRNowPlayingArtwork(NULL, NULL)];
     }];
     SGRequireClasses(@[
         @"_TtC21NowPlaying_ScrollImpl27NPVBackgroundViewController",

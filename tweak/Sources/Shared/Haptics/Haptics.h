@@ -15,7 +15,9 @@
 #import <UIKit/UIKit.h>
 
 #define SGKeyControlHaptics @"spotifyglass.haptics.controls"
-#define SGKeyMusicHaptics @"spotifyglass.haptics.music"
+// A symbol rather than a macro so Diagnostics, a leaf layer that may not import this header, can
+// read the same key (its extern is in Diagnostics.x).
+extern NSString *const SGKeyMusicHaptics;
 // How hard the taps are, a percentage within the range below; 100 is the feel each shipped with.
 #define SGKeyControlStrength @"spotifyglass.haptics.controls.strength"
 #define SGKeyMusicStrength @"spotifyglass.haptics.music.strength"

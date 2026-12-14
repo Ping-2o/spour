@@ -8,11 +8,6 @@
 
 @class SGKaraokeLine;
 
-// The keys the pronunciation is shown under: whether to show it at all, and the script it is shown
-// in (SGRomanizeScript in LyricsRomanize.h, stored as its index).
-#define SGKeyLyricsPronunciation @"spotifyglass.lyricsPronunciation"
-#define SGKeyLyricsPronunciationScript @"spotifyglass.lyricsPronunciationScript"
-
 // A line of the lyrics and the words of it a meaning or a rhyme was found on.
 @interface SGMatchLine : NSObject
 @property (nonatomic, copy) NSString *text;

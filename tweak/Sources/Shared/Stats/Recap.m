@@ -1,3 +1,4 @@
+#import "Core/SGPrefs.h"
 #import "Recap.h"
 #import "SGRecapPeriod.h"
 
@@ -20,6 +21,8 @@ SGRecapPeriod *SGRecapDuePeriod(void) {
 }
 
 void SGRecapNoteDue(void) {
+    SGMigrateKey(SGKeyRecapSeenWas, SGKeyRecapSeen);
+    SGMigrateKey(SGKeyRecapAnnouncedWas, SGKeyRecapAnnounced);
     SGRecapPeriod *period = SGRecapDuePeriod();
     if (!period) return;
     NSUserDefaults *defaults = NSUserDefaults.standardUserDefaults;

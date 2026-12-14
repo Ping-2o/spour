@@ -2,9 +2,11 @@
 #import "Shared/Visualizer/ShaderImages.h"
 #import "Core/SGCore.h"
 
-// The default fluid shader. Chroma's shader sources ship as files, so this is the mod's documented
-// stand-in with the same jobs: warp the picture with the look's warp, blur it (Kawase), spin and
-// spread it, tint it, blend a new picture over the old, and lay it behind the player.
+// The default fluid shader. Chroma's shaders (now in Shared/Shader/SGShaderCatalog) are complete
+// scenes with their own ChromaFrame, not the warp, blur, spin and blend stages this layer chains,
+// so none of them maps onto these entry points and the mod's documented stand-in stays: it warps
+// the picture with the look's warp, blurs it (Kawase), spins and spreads it, tints it, blends a new
+// picture over the old, and lays it behind the player.
 static NSString *const kSGRWarpShader =
     @"#include <metal_stdlib>\n"
      "using namespace metal;\n"

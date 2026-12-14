@@ -8,7 +8,14 @@
 #import <UIKit/UIKit.h>
 #import "Settings/SGPage.h"
 
-#define SGRKeyFont @"spotifyglass.font"
+#define SGRKeyFont @"spotifyglass.redesign.font"
+// What it was called before it took the redesign prefix; the store moves it over.
+#define SGRKeyFontWas @"spotifyglass.font"
+// Chroma stores an index into its family list (the dict literal in its dylib is
+// {spotifyglass.font: 5}); that list, from its member dump, runs SF Mono, SF Rounded, New York,
+// San Francisco, Avenir Next, Helvetica Neue, Futura, ... so 5 is Helvetica Neue, which iOS ships.
+// An unset key is that family here; "system" is Spotify's own font.
+#define SGRDefaultFontIdentifier @"builtin:Helvetica Neue"
 
 extern NSNotificationName const SGRFontStoreChangedNotification;
 

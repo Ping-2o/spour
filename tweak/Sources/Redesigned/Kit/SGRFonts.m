@@ -96,6 +96,7 @@ static void registerStoredFonts(void) {
 
 - (BOOL)isInUse {
     NSString *chosen = [NSUserDefaults.standardUserDefaults stringForKey:SGRKeyFont];
+    if (!chosen.length) chosen = SGRDefaultFontIdentifier;   // the unset default, not written to disk
     return chosen.length && [chosen isEqualToString:self.identifier];
 }
 
@@ -137,6 +138,7 @@ static void registerStoredFonts(void) {
 
 - (instancetype)init {
     if (!(self = [super init])) return nil;
+    SGMigrateKey(SGRKeyFontWas, SGRKeyFont);
     registerStoredFonts();
     [self reload];
     return self;
@@ -144,6 +146,15 @@ static void registerStoredFonts(void) {
 
 - (void)reload {
     NSMutableArray<SGRFontEntry *> *builtIns = [NSMutableArray array];
+    // The way back to Spotify's own font, since an unset key now means Helvetica Neue.
+    SGRFontEntry *system = [SGRFontEntry new];
+    system.identifier = kSystemIdentifier;
+    system.name = @"Spotify's";
+    system.designer = @"Spotify";
+    system.about = @"Spotify's own font: the system's.";
+    system.family = @"System";
+    system.kind = SGRFontKindSans;
+    [builtIns addObject:system];
     NSArray<NSString *> *families = [UIFont familyNames];
     for (NSDictionary *known in knownFamilies()) {
         NSString *family = known[@"family"];
@@ -197,6 +208,12 @@ static void registerStoredFonts(void) {
     self.current = nil;
     for (SGRFontEntry *entry in [builtIns arrayByAddingObjectsFromArray:yours]) {
         if ([entry.identifier isEqualToString:chosen]) { self.current = entry; break; }
+    }
+    // Nothing stored: the out-of-box family, not written back, so a stored choice always wins.
+    if (!self.current && !chosen.length) {
+        for (SGRFontEntry *entry in builtIns) {
+            if ([entry.identifier isEqualToString:SGRDefaultFontIdentifier]) { self.current = entry; break; }
+        }
     }
 }
 

@@ -9,6 +9,7 @@
 NSString *const SGBugRecordingStopped = @"spotifyglass.bug.recordingStopped";
 NSString *const SGCrashReportedNotification = @"spotifyglass.crash.reported";
 NSString *const SGKeyCrashReport = @"spotifyglass.crash.report";
+NSString *const SGKeyCrashDontAsk = @"spotifyglass.crash.dontAsk";
 
 static NSString *modelName(void) {
     struct utsname info;

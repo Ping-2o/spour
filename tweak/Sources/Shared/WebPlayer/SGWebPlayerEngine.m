@@ -113,12 +113,14 @@ NSString *SGWebPlayerLiveIdentifier(void) {
 @end
 
 @implementation SGWebSchemeHandler {
-    NSMutableSet<NSValue *> *_stopped;
+    NSHashTable<id<WKURLSchemeTask>> *_stopped;
 }
 
 - (instancetype)init {
     if (!(self = [super init])) return nil;
-    _stopped = [NSMutableSet set];
+    // Weak and by object identity: an entry goes when its task does, so the set cannot grow forever
+    // and a new task at an old address is not mistaken for a stopped one.
+    _stopped = [NSHashTable weakObjectsHashTable];
     return self;
 }
 
@@ -156,24 +158,23 @@ static NSString *SGWebMIME(NSString *path) {
     NSURL *url = urlSchemeTask.request.URL;
     NSString *path = url.path.length ? url.path : @"/";
     NSData *data = [self dataForPath:path];
-    NSValue *token = [NSValue valueWithNonretainedObject:urlSchemeTask];
     if (!data) {
         [urlSchemeTask didFailWithError:[NSError errorWithDomain:@"chroma-engine" code:404
             userInfo:@{NSLocalizedDescriptionKey: [NSString stringWithFormat:@"no %@", path]}]];
         return;
     }
-    if ([_stopped containsObject:token]) return;
+    if ([_stopped containsObject:urlSchemeTask]) return;
     NSHTTPURLResponse *response = [[NSHTTPURLResponse alloc] initWithURL:url statusCode:200 HTTPVersion:@"HTTP/1.1"
         headerFields:@{@"Content-Type": SGWebMIME(path), @"Cache-Control": @"no-store"}];
     [urlSchemeTask didReceiveResponse:response];
-    if ([_stopped containsObject:token]) return;
+    if ([_stopped containsObject:urlSchemeTask]) return;
     [urlSchemeTask didReceiveData:data];
-    if ([_stopped containsObject:token]) return;
+    if ([_stopped containsObject:urlSchemeTask]) return;
     [urlSchemeTask didFinish];
 }
 
 - (void)webView:(WKWebView *)webView stopURLSchemeTask:(id<WKURLSchemeTask>)urlSchemeTask {
-    [_stopped addObject:[NSValue valueWithNonretainedObject:urlSchemeTask]];
+    [_stopped addObject:urlSchemeTask];
 }
 
 @end

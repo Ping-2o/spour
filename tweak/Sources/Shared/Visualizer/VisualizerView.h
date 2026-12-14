@@ -1,8 +1,8 @@
 // The Visualizer: the Metal view that draws a shader behind the player, the ticker that steps it,
 // the tilt it leans with and the watcher that keeps its context. A shader is a fragment program over
-// one full-screen triangle, fed the frame below; Chroma ships its shaders as files, so the mod has
-// its own default one (SGVisualizerDefaultShaderSource) with the same shape and no shader store
-// behind it yet.
+// one full-screen triangle, fed the frame below. Chroma's own shaders are carried in the tweak
+// (Shared/Shader/SGShaderCatalog) and take ChromaFrame; the mod's default one
+// (SGVisualizerDefaultShaderSource) takes SGVisualizerFrame.
 #import <UIKit/UIKit.h>
 #import <Metal/Metal.h>
 #import <QuartzCore/QuartzCore.h>

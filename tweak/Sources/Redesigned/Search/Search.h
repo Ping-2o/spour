@@ -41,7 +41,9 @@
 #define SGRKeySearchSuggestions      @"spotifyglass.redesign.search.suggestions"
 
 // The recent searches, oldest last: an array of dictionaries with "query", "title" and "uri".
-#define SGKeySearchRecents @"spotifyglass.search.recents"
+#define SGRKeySearchRecentsData @"spotifyglass.redesign.search.recentSearches"
+// What it was called before it took the redesign prefix; the search views move it over.
+#define SGRKeySearchRecentsDataWas @"spotifyglass.search.recents"
 
 // The page's list (trees/clean/search/01.txt:24).
 extern NSString *const SGRSearchListIdentifier;

@@ -1,6 +1,7 @@
 #import "Shared/Ambient/SGAmbientScene.h"
 #import "Shared/Ambient/SGAmbientFiles.h"
 #import "Shared/Ambient/SGAmbientLibrary.h"
+#import "Shared/Ambient/SGAmbientChroma.h"
 #import "Core/SGCore.h"
 #import <math.h>
 
@@ -40,6 +41,7 @@ typedef struct { float time, aspect, level, a0, a1, a2; } AmbientUniforms;
 @implementation SGAmbientRenderer {
     id<MTLDevice> _device;
     id<MTLRenderPipelineState> _pipeline;
+    SGAmbientChroma *_chroma;
     BOOL _ready;
     NSString *_skipped;
     void (^_platesChanged)(void);
@@ -79,10 +81,21 @@ typedef struct { float time, aspect, level, a0, a1, a2; } AmbientUniforms;
         _skipped = @"this phone has no Metal device";
         return NO;
     }
+    // Chroma's own Ambient programs first (Inline/Ambient); the small stand-in shader below draws
+    // only where they cannot be built.
+    if (!_chroma) _chroma = [[SGAmbientChroma alloc] initWithDevice:_device];
+    if ([_chroma prepare]) {
+        _ready = YES;
+        _skipped = nil;
+        return YES;
+    }
+    NSString *chromaSkipped = _chroma.skipped;
     NSError *error = nil;
     id<MTLLibrary> library = [_device newLibraryWithSource:SGAmbientShader options:nil error:&error];
     if (!library) {
         _skipped = error.localizedDescription ?: @"the ambient shader did not compile";
+        SGLog(@"Ambient scene: Chroma's programs are not available (%@) and the stand-in did not compile (%@)",
+              chromaSkipped ?: @"unknown", _skipped);
         return NO;
     }
     id<MTLFunction> vertex = [library newFunctionWithName:@"ambientVertex"];
@@ -94,8 +107,11 @@ typedef struct { float time, aspect, level, a0, a1, a2; } AmbientUniforms;
     _pipeline = [_device newRenderPipelineStateWithDescriptor:descriptor error:&error];
     if (!_pipeline) {
         _skipped = error.localizedDescription ?: @"the ambient pipeline did not build";
+        SGLog(@"Ambient scene: Chroma's programs are not available (%@) and the stand-in did not build (%@)",
+              chromaSkipped ?: @"unknown", _skipped);
         return NO;
     }
+    SGLog(@"Ambient scene: Chroma's programs are not available (%@), drawing the stand-in", chromaSkipped ?: @"unknown");
     _ready = YES;
     _skipped = nil;
     return YES;
@@ -182,6 +198,7 @@ static NSData *ReadWhole(SGAmbientFile *file) {
 - (BOOL)draw:(SGAmbientSim *)sim grade:(float)grade into:(id<MTLCommandBuffer>)buffer buffer:(id<MTLTexture>)texture {
     if (!_ready && ![self prepareNow]) return NO;
     if (!buffer || !texture) return NO;
+    if (_chroma.ready) return [_chroma encode:sim grade:grade into:buffer buffer:texture];
     MTLRenderPassDescriptor *pass = [MTLRenderPassDescriptor renderPassDescriptor];
     pass.colorAttachments[0].texture = texture;
     pass.colorAttachments[0].loadAction = MTLLoadActionClear;

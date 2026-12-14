@@ -9,9 +9,9 @@
 #import <unistd.h>
 
 // Declared here rather than imported: Diagnostics is a leaf layer and may only reach Core (see
-// scripts/check-layers.sh). The keys below are Haptics.h's, written out because that header lives in
-// Shared/; keep them in step with it.
-#define SGKeyMusicHapticsDiag @"spotifyglass.haptics.music"
+// scripts/check-layers.sh). This is the symbol Haptics.h declares and SGFeedback.m defines, so the
+// key has one spelling; keep it in step with that header.
+extern NSString *const SGKeyMusicHaptics;
 #include <stdbool.h>
 bool SGAudioPipelineAvailable(void);
 bool SGAudioPipelineTapped(void);
@@ -151,6 +151,37 @@ static void startTreeServer(void) {
     SGLog(@"tree server on 127.0.0.1:%u; on the Mac: iproxy %u:%u, then GET http://127.0.0.1:%u/tree", kTreePort, kTreePort, kTreePort, kTreePort);
 }
 
+// autoflex opens FLEX's explorer as soon as it loads: a floating toolbar over the app that can be
+// dragged anywhere, which reads as a stray debug window rather than as the mod. A FLEX build keeps
+// what it is for -- the tree server below and the debug logs -- and the explorer is shown only when
+// asked for: spotifyglass.debug.flex.
+static NSString *const kSGDebugFLEXKey = @"spotifyglass.debug.flex";
+
+static BOOL isFLEXWindow(UIWindow *window) {
+    if ([NSStringFromClass(window.class) containsString:@"FLEX"]) return YES;
+    return [NSStringFromClass(window.rootViewController.class) containsString:@"FLEX"];
+}
+
+static void hideFLEXWindows(void) {
+    if (SGFlag(kSGDebugFLEXKey, NO)) return;
+    for (UIScene *scene in UIApplication.sharedApplication.connectedScenes) {
+        if (![scene isKindOfClass:UIWindowScene.class]) continue;
+        for (UIWindow *window in ((UIWindowScene *)scene).windows) {
+            if (window.hidden || !isFLEXWindow(window)) continue;
+            window.hidden = YES;
+            SGLog(@"hid the FLEX window %@ (spotifyglass.debug.flex is off)", NSStringFromClass(window.class));
+        }
+    }
+}
+
+static void watchFLEX(void) {
+    [NSNotificationCenter.defaultCenter addObserverForName:UIWindowDidBecomeVisibleNotification object:nil queue:NSOperationQueue.mainQueue
+        usingBlock:^(NSNotification *note) { hideFLEXWindows(); }];
+    // autoflex opens the explorer a moment after load, so the first pass is repeated once.
+    hideFLEXWindows();
+    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(1.5 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{ hideFLEXWindows(); });
+}
+
 %hook _TtC21NowPlaying_ScrollImpl23NPVScrollViewController
 - (void)viewDidAppear:(BOOL)animated {
     %orig;
@@ -176,11 +207,12 @@ static void startTreeServer(void) {
     // when registration and the pipeline's late retry have both been and gone.
     dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(2 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
         SGLog(@"music haptics: switch %@, Taptic Engine %@, Spotify's output %@",
-              SGFlag(SGKeyMusicHapticsDiag, NO) ? @"on" : @"off",
+              SGFlag(SGKeyMusicHaptics, NO) ? @"on" : @"off",
               CHHapticEngine.capabilitiesForHardware.supportsHaptics ? @"available" : @"missing",
               SGAudioPipelineTapped() ? @"tapped" : (SGAudioPipelineAvailable() ? @"not tapped yet (nothing has played)" : @"untappable"));
     });
     if (SGIsDebugBuild()) {
+        watchFLEX();
         [NSNotificationCenter.defaultCenter addObserverForName:UIApplicationDidEnterBackgroundNotification object:nil queue:nil usingBlock:^(NSNotification *note) {
             SGDumpScreen(@"on background");
         }];

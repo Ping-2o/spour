@@ -7,25 +7,10 @@
 // every line of one track earlier or later when a source's timing runs ahead of the song.
 #import <UIKit/UIKit.h>
 
-#define SGRKeyLyricsLookSize @"spotifyglass.redesign.lyricsLook.size"
-#define SGRKeyLyricsLookOtherScale @"spotifyglass.redesign.lyricsLook.otherScale"
-#define SGRKeyLyricsLookSpacing @"spotifyglass.redesign.lyricsLook.spacing"
-#define SGRKeyLyricsLookGlow @"spotifyglass.redesign.lyricsLook.glow"
-#define SGRKeyLyricsLookGlowSpread @"spotifyglass.redesign.lyricsLook.glowSpread"
-#define SGRKeyLyricsLookWave @"spotifyglass.redesign.lyricsLook.wave"
-#define SGRKeyLyricsLookBlur @"spotifyglass.redesign.lyricsLook.blur"
-#define SGRKeyLyricsLookSmoothness @"spotifyglass.redesign.lyricsLook.smoothness"
-#define SGRKeyLyricsLookSync @"spotifyglass.redesign.lyricsLook.sync"
+// The stored values are named fields ("size", "glow", ...) and LyricsLook.m builds their keys from
+// those names; only the two a row names directly need a constant of their own.
 #define SGRKeyLyricsLookSyncByOutput @"spotifyglass.redesign.lyricsLook.syncByOutput"
 #define SGRKeyLyricsLookStyle @"spotifyglass.redesign.lyricsLook.style"
-#define SGRKeyLyricsLookStyleOwn @"spotifyglass.redesign.lyricsLook.styleOwn"
-#define SGRKeyLyricsLookFade @"spotifyglass.redesign.lyricsLook.fade"
-#define SGRKeyLyricsLookCascade @"spotifyglass.redesign.lyricsLook.cascade"
-#define SGRKeyLyricsLookDim @"spotifyglass.redesign.lyricsLook.dim"
-#define SGRKeyLyricsLookEdge @"spotifyglass.redesign.lyricsLook.edge"
-#define SGRKeyLyricsLookLift @"spotifyglass.redesign.lyricsLook.lift"
-#define SGRKeyLyricsLookBackingAlpha @"spotifyglass.redesign.lyricsLook.backingAlpha"
-#define SGRKeyLyricsLookBackingScale @"spotifyglass.redesign.lyricsLook.backingScale"
 
 // Posted on the main queue when any of the look's values changes, so every lyrics view reads it again.
 extern NSNotificationName const SGRLyricsLookDidChangeNotification;

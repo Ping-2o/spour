@@ -1,5 +1,6 @@
 #import "Core/SGCore.h"
 #import "SGRLogoKit.h"
+#import "SGRLogoShader.h"
 #import "SGRTokens.h"
 
 BOOL SGRLogoOwnEnabled(void) { return SGFlag(SGRKeyLogoOwn, NO); }
@@ -122,26 +123,18 @@ static NSArray<NSURL *> *SGRLogoFiles(void) {
     preset.keywords = SGRLgString(json[@"keywords"]);
     preset.tags = [json[@"tags"] isKindOfClass:NSArray.class] ? json[@"tags"] : nil;
     preset.manifest = [json[@"manifest"] isKindOfClass:NSDictionary.class] ? json[@"manifest"] : nil;
-    preset.params = [json[@"params"] isKindOfClass:NSArray.class] ? json[@"params"] : nil;
+    NSArray *params = [json[@"params"] isKindOfClass:NSArray.class] ? json[@"params"] : nil;
+    if (!params && [preset.manifest[@"params"] isKindOfClass:NSArray.class]) params = preset.manifest[@"params"];
+    preset.params = params;
     preset.pad = [json[@"pad"] respondsToSelector:@selector(doubleValue)] ? [json[@"pad"] doubleValue] : 0;
     return preset;
 }
 
 + (NSArray<SGLogoShaderPreset *> *)builtInPresets {
-    NSArray *definitions = @[
-        @{@"id": @"none", @"title": @"None", @"keywords": @"plain still"},
-        @{@"id": @"glow", @"title": @"Glow", @"keywords": @"light bloom soft"},
-        @{@"id": @"liquid", @"title": @"Liquid", @"keywords": @"wave glass fluid"},
-        @{@"id": @"chrome", @"title": @"Chrome", @"keywords": @"metal shine silver"},
-        @{@"id": @"ink", @"title": @"Ink", @"keywords": @"dark paper bleed"},
-        @{@"id": @"neon", @"title": @"Neon", @"keywords": @"bright colour glow"},
-    ];
-    NSMutableArray *presets = [NSMutableArray array];
-    for (NSDictionary *definition in definitions) {
-        SGLogoShaderPreset *preset = [self presetFromJSON:definition];
-        preset.manifest = @{@"name": definition[@"title"], @"params": @[]};
-        [presets addObject:preset];
-    }
+    SGLogoShaderPreset *none = [self presetFromJSON:@{@"id": @"none", @"title": @"None", @"keywords": @"plain still"}];
+    none.manifest = @{@"name": @"None", @"params": @[]};
+    NSMutableArray *presets = [NSMutableArray arrayWithObject:none];
+    [presets addObjectsFromArray:[SGLogoShaderPreset catalogPresets]];
     return presets;
 }
 
@@ -169,14 +162,24 @@ static NSArray<NSURL *> *SGRLogoFiles(void) {
 
 @interface SGLogoShaderView ()
 @property (nonatomic, readwrite) BOOL drawing;
+@property (nonatomic, readwrite) BOOL usingShader;
 @property (nonatomic, readwrite) BOOL externalClock;
 @property (nonatomic, readwrite) BOOL paused;
 @property (nonatomic, readwrite) BOOL hearsPlayback;
 @property (nonatomic, strong) UIImageView *imageView;
 @property (nonatomic, strong) UIView *sweep;
+@property (nonatomic, strong) CAMetalLayer *metalLayer;
+@property (nonatomic, strong) SGRLogoShaderRenderer *renderer;
 @property (nonatomic, strong) CADisplayLink *link;
 @property (nonatomic, copy) NSString *key;
+@property (nonatomic, copy) NSString *shaderName;
+@property (nonatomic, copy) NSString *mslSource;
+@property (nonatomic, strong) NSDictionary *manifest;
+@property (nonatomic, strong) NSDictionary *values;
 @property (nonatomic, strong) SGLogoShaderPreset *preset;
+@property (nonatomic) BOOL resolveNeeded;
+@property (nonatomic) double frameRate;
+@property (nonatomic) double drawnAt;
 @property (nonatomic) double started;
 @property (nonatomic) double last;
 @property (nonatomic) double phase;
@@ -197,16 +200,37 @@ static NSArray<NSURL *> *SGRLogoFiles(void) {
 }
 
 - (instancetype)initWithShader:(id)shader hash:(NSString *)hash logo:(UIImage *)logo key:(NSString *)key {
-    return [self initWithLogo:logo key:key];
+    if ((self = [self initWithLogo:logo key:key])) {
+        if ([shader isKindOfClass:NSString.class]) {
+            _shaderName = [shader copy];
+        } else if ([shader isKindOfClass:NSDictionary.class]) {
+            _preset = [SGLogoShaderPreset presetFromJSON:shader];
+            _shaderName = _preset.identifier;
+        }
+        _resolveNeeded = YES;
+    }
+    return self;
 }
 
 - (instancetype)initWithPreset:(SGLogoShaderPreset *)preset values:(NSDictionary *)values logo:(UIImage *)logo key:(NSString *)key {
-    if ((self = [self initWithLogo:logo key:key])) _preset = preset;
+    if ((self = [self initWithLogo:logo key:key])) {
+        _preset = preset;
+        _shaderName = preset.identifier;
+        _values = [values copy];
+        _manifest = preset.manifest;
+        _frameRate = [preset.manifest[@"fps"] doubleValue];
+        _resolveNeeded = YES;
+    }
     return self;
 }
 
 - (instancetype)initWithMSL:(NSString *)msl manifest:(NSDictionary *)manifest logo:(UIImage *)logo key:(NSString *)key {
-    return [self initWithLogo:logo key:key];
+    if ((self = [self initWithLogo:logo key:key])) {
+        _mslSource = [msl copy];
+        _manifest = manifest;
+        _resolveNeeded = YES;
+    }
+    return self;
 }
 
 - (void)common {
@@ -219,6 +243,11 @@ static NSArray<NSURL *> *SGRLogoFiles(void) {
     _sweep = [[UIView alloc] initWithFrame:CGRectZero];
     _sweep.backgroundColor = [UIColor colorWithWhite:1 alpha:0.18];
     [self addSubview:_sweep];
+    _metalLayer = [CAMetalLayer layer];
+    _metalLayer.hidden = YES;
+    _metalLayer.opaque = NO;
+    _metalLayer.contentsScale = UIScreen.mainScreen.nativeScale;
+    [self.layer addSublayer:_metalLayer];
 }
 
 - (void)dealloc { [_link invalidate]; }
@@ -226,6 +255,9 @@ static NSArray<NSURL *> *SGRLogoFiles(void) {
 - (void)layoutSubviews {
     [super layoutSubviews];
     self.imageView.frame = self.bounds;
+    self.metalLayer.frame = self.bounds;
+    CGFloat scale = self.window.screen.nativeScale ?: UIScreen.mainScreen.nativeScale;
+    self.metalLayer.contentsScale = scale > 0 ? scale : 1;
     CGRect box = self.bounds;
     CGFloat x = box.origin.x + box.size.width * (0.1 + 0.8 * (0.5 + 0.5 * sin(self.phase)));
     self.sweep.frame = CGRectMake(x, box.origin.y, MAX(2, box.size.width * 0.08), box.size.height);
@@ -234,11 +266,49 @@ static NSArray<NSURL *> *SGRLogoFiles(void) {
 - (void)setPicture:(UIImage *)picture {
     _picture = picture;
     self.imageView.image = picture;
+    [self.renderer setLogo:picture];
     [self setNeedsLayout];
 }
 
-- (void)take:(NSString *)msl manifest:(NSDictionary *)manifest values:(NSDictionary *)values { [self update]; }
-- (void)setPresetValues:(NSDictionary *)values { [self update]; }
+// Compiles the shader the first time it is drawn. A named shader goes through the catalog (which
+// caches its library); an own shader compiles on the catalog's device. A failure keeps the stand-in
+// drawing and logs why.
+- (void)resolveIfNeeded {
+    if (!self.resolveNeeded) return;
+    self.resolveNeeded = NO;
+    SGRLogoShaderRenderer *renderer = nil;
+    NSDictionary *manifest = self.manifest ?: self.preset.manifest;
+    if (self.mslSource.length) {
+        renderer = [[SGRLogoShaderRenderer alloc] initWithSource:self.mslSource manifest:manifest logo:self.picture];
+    } else if (self.shaderName.length && ![self.shaderName isEqualToString:@"none"]) {
+        renderer = [[SGRLogoShaderRenderer alloc] initWithShader:self.shaderName logo:self.picture];
+    }
+    if (renderer && !renderer.ready) {
+        SGLog(@"logo shader %@: %@", self.shaderName ?: @"own", renderer.lastError ?: @"did not compile");
+        renderer = nil;
+    }
+    renderer.values = self.values;
+    renderer.accent = SGRAccent();
+    self.renderer = renderer;
+    self.usingShader = renderer.ready;
+    self.metalLayer.hidden = !self.usingShader;
+    self.imageView.hidden = self.usingShader;
+    self.sweep.hidden = self.usingShader;
+}
+
+- (void)take:(NSString *)msl manifest:(NSDictionary *)manifest values:(NSDictionary *)values {
+    self.mslSource = msl;
+    self.manifest = manifest;
+    self.values = values;
+    self.resolveNeeded = YES;
+    [self resolveIfNeeded];
+    [self update];
+}
+- (void)setPresetValues:(NSDictionary *)values {
+    self.values = values;
+    self.renderer.values = values;
+    [self update];
+}
 - (void)fail { self.drawing = NO; }
 - (BOOL)allowed { return !self.paused && self.window != nil; }
 - (BOOL)held { return self.paused; }
@@ -246,6 +316,7 @@ static NSArray<NSURL *> *SGRLogoFiles(void) {
 - (void)setDrawing:(BOOL)drawing {
     if (_drawing == drawing) return;
     _drawing = drawing;
+    if (drawing) [self resolveIfNeeded];
     [self update];
     if (self.drawingChanged) self.drawingChanged();
 }
@@ -293,13 +364,22 @@ static NSArray<NSURL *> *SGRLogoFiles(void) {
 
 - (BOOL)drawAt:(double)time {
     self.phase = time;
+    if (self.usingShader && self.renderer) {
+        [self.renderer drawAtTime:time inLayer:self.metalLayer];
+        return YES;
+    }
     [self setNeedsLayout];
     return self.imageView.image != nil;
 }
 
-- (void)pack:(double)time dt:(double)dt { [self drawAt:time]; }
+- (void)pack:(double)time dt:(double)dt {
+    double rate = self.frameRate > 0 ? self.frameRate : 30;
+    if (self.drawnAt > 0 && time - self.drawnAt < 1.0 / rate - 0.001) return;
+    self.drawnAt = time;
+    [self drawAt:time];
+}
 
-- (BOOL)render { return self.imageView.image != nil; }
+- (BOOL)render { return self.usingShader || self.imageView.image != nil; }
 
 - (void)measured:(double)time {}
 
@@ -444,9 +524,19 @@ static NSArray<NSURL *> *SGRLogoFiles(void) {
         _name.textAlignment = NSTextAlignmentCenter;
         _name.text = title ?: preset.title;
         [self addSubview:_name];
-        [_effect setDrawing:YES];
+        __weak typeof(self) weak = self;
+        _effect.drawingChanged = ^{
+            SGRLogoEffectTile *strong = weak;
+            if (!strong) return;
+            strong->_logo.hidden = strong->_effect.usingShader;
+        };
     }
     return self;
+}
+
+- (void)setDrawing:(BOOL)drawing {
+    [self.effect setDrawing:drawing];
+    self.logo.hidden = self.effect.usingShader;
 }
 
 - (void)layoutSubviews {
@@ -476,7 +566,7 @@ static NSArray<NSURL *> *SGRLogoFiles(void) {
 
 #pragma mark - SGRLogoEffectPicker
 
-@interface SGRLogoEffectPicker () <UITextFieldDelegate>
+@interface SGRLogoEffectPicker () <UITextFieldDelegate, UIScrollViewDelegate>
 @property (nonatomic, strong) UIImage *logo;
 @property (nonatomic, strong) UIImage *backdrop;
 @property (nonatomic, copy) NSString *current;
@@ -511,6 +601,7 @@ static NSArray<NSURL *> *SGRLogoFiles(void) {
     [self.search addTarget:self action:@selector(filter) forControlEvents:UIControlEventEditingChanged];
     [self.view addSubview:self.search];
     self.scroll = [[UIScrollView alloc] initWithFrame:CGRectZero];
+    self.scroll.delegate = self;
     [self.view addSubview:self.scroll];
     self.empty = [[UILabel alloc] initWithFrame:CGRectZero];
     self.empty.text = @"No effects match.";
@@ -544,13 +635,27 @@ static NSArray<NSURL *> *SGRLogoFiles(void) {
 - (void)layoutTiles {
     CGFloat width = self.view.bounds.size.width;
     CGFloat side = (width - 32 - 12) / 2;
-    for (NSUInteger index = 0; index < self.tiles.count; index++) {
-        SGRLogoEffectTile *tile = self.tiles[index];
+    NSUInteger shown = 0;
+    for (SGRLogoEffectTile *tile in self.tiles) {
         if (tile.hidden) continue;
-        tile.frame = CGRectMake(16 + (index % 2) * (side + 12), 8 + (index / 2) * (side + 24), side, side + 20);
+        tile.frame = CGRectMake(16 + (shown % 2) * (side + 12), 8 + (shown / 2) * (side + 24), side, side + 20);
+        shown++;
     }
-    self.scroll.contentSize = CGSizeMake(width, 8 + ((self.tiles.count + 1) / 2) * (side + 24));
+    self.scroll.contentSize = CGSizeMake(width, 8 + ((shown + 1) / 2) * (side + 24));
+    [self updateDrawing];
 }
+
+// Only the tiles on screen draw: each one compiles a different Metal shader and holds its own
+// drawable, and a picker is 35 of them.
+- (void)updateDrawing {
+    CGRect visible = self.scroll.bounds;
+    for (SGRLogoEffectTile *tile in self.tiles) {
+        BOOL onScreen = !tile.hidden && CGRectIntersectsRect(visible, tile.frame);
+        [tile setDrawing:onScreen];
+    }
+}
+
+- (void)scrollViewDidScroll:(UIScrollView *)scrollView { [self updateDrawing]; }
 
 - (void)filter {
     NSString *query = self.search.text;

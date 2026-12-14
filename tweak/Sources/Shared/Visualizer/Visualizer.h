@@ -16,11 +16,8 @@
 #define SGKeyVisualizerFavourites       @"spotifyglass.visualizer.favourites"
 #define SGKeyVisualizerRecent           @"spotifyglass.visualizer.recent"
 #define SGKeyVisualizerLastUsed         @"spotifyglass.visualizer.lastUsed"
-#define SGKeyVisualizerPins             @"spotifyglass.visualizer.pins"
 #define SGKeyVisualizerShuffle          @"spotifyglass.visualizer.shuffle"
-#define SGKeyVisualizerShuffleFrom      @"spotifyglass.visualizer.shuffleFrom"
 #define SGKeyVisualizerShufflePlayed    @"spotifyglass.visualizer.shufflePlayed"
-#define SGKeyVisualizerFavouritesSynced @"spotifyglass.visualizer.favouritesSynced"
 #define SGKeyVisualizerShuffleNoRepeat  @"spotifyglass.visualizer.shuffleNoRepeat"
 #define SGKeyVisualizerIgnoreHeat       @"spotifyglass.visualizer.ignoreHeat"
 // The downloaded shader images, by slot, and the notification that one arrived.

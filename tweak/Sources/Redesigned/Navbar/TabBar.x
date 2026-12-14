@@ -19,7 +19,7 @@
 #import "Headers/SPTEncoreIconView.h"
 #import <objc/message.h>
 
-static char kBarKey, kHostKey, kCustomKey, kMirrorKey;
+static char kBarKey, kHostKey, kCustomKey, kMirrorKey, kRetryKey;
 static __weak UIView *sg_stockBar;
 static CGFloat sg_room, sg_glassHeight;   // see "room for the glass bar"
 
@@ -97,10 +97,15 @@ static UIImage *renderLayer(CALayer *layer, CGSize size) {
 }
 
 // The SPTEncoreIcon an icon view was built with. Encore keeps it in a Swift ivar with no getter.
+// Swift gives that ivar ("icon") no Objective-C type encoding at all, and an empty encoding means
+// the type is not describable by Objective-C (an enum, a struct, a scalar): reading it as an object
+// and retaining it is what crashed in swift_retain with the packed pair (3, 14). Only a real
+// SPTEncoreIconView, with an ivar that says `@` and a value that is a SPTEncoreIcon, is read.
 static id encoreIconOf(UIView *view) {
+    Class viewClass = NSClassFromString(@"SPTEncoreIconView");
+    if (!viewClass || ![view isKindOfClass:viewClass]) return nil;
     Ivar ivar = class_getInstanceVariable(view.class, "icon");
-    const char *type = ivar ? ivar_getTypeEncoding(ivar) : NULL;
-    return type && type[0] == '@' ? object_getIvar(view, ivar) : nil;
+    return SGCheckedObjectIvar(view, ivar, NSClassFromString(@"SPTEncoreIcon"));
 }
 
 // Encore draws a tab's icon from one SPTEncoreIcon in two states: isActive picks its filled variant.
@@ -148,7 +153,28 @@ static UIImage *glyphOf(UIView *item, BOOL active) {
         }
     }
     // Tabs of the mod's own draw a UIImageView, or an icon Encore would not draw off screen.
-    return size.width >= 2 ? renderLayer(live.layer, size) : nil;
+    // Encore's own view is drawn in the state asked for: flip isActive for the draw, then put it
+    // back, so a selected tab's filled glyph is not lost with the icon ivar unreadable.
+    BOOL wasActive = NO, flipped = NO;
+    if (viewClass && [live isKindOfClass:viewClass] && [live respondsToSelector:@selector(isActive)]
+        && [live respondsToSelector:@selector(setIsActive:)]) {
+        SPTEncoreIconView *encore = (SPTEncoreIconView *)live;
+        wasActive = encore.isActive;
+        if (wasActive != active) {
+            encore.isActive = active;
+            [encore setNeedsLayout];
+            [encore layoutIfNeeded];
+            flipped = YES;
+        }
+    }
+    UIImage *image = size.width >= 2 ? renderLayer(live.layer, size) : nil;
+    if (flipped) {
+        SPTEncoreIconView *encore = (SPTEncoreIconView *)live;
+        encore.isActive = wasActive;
+        [encore setNeedsLayout];
+        [encore layoutIfNeeded];
+    }
+    return image;
 }
 
 #pragma mark - passing a tap on
@@ -161,11 +187,11 @@ static BOOL fireTapRecognizers(UIView *view) {
     BOOL fired = NO;
     for (UIGestureRecognizer *recognizer in view.gestureRecognizers) {
         if (![recognizer isKindOfClass:UITapGestureRecognizer.class] || !recognizer.enabled) continue;
-        for (id pair in object_getIvar(recognizer, targetsIvar)) {
+        for (id pair in SGCheckedObjectIvar(recognizer, targetsIvar, nil)) {
             Ivar targetIvar = class_getInstanceVariable([pair class], "_target");
             Ivar actionIvar = class_getInstanceVariable([pair class], "_action");
             if (!targetIvar || !actionIvar) continue;
-            id target = object_getIvar(pair, targetIvar);
+            id target = SGCheckedObjectIvar(pair, targetIvar, nil);
             SEL action = *(SEL *)((char *)(__bridge void *)pair + ivar_getOffset(actionIvar));
             if (!target || !action || ![target respondsToSelector:action]) continue;
             SGLog(@"tab bar: tap -> %@ %@", NSStringFromClass([target class]), NSStringFromSelector(action));
@@ -201,19 +227,29 @@ static void forwardTap(UIView *item) {
 @interface SGRTabBarMirror : NSObject <SGRCustomBarDelegate>
 @property (nonatomic, weak) UIView *stockBar;
 @property (nonatomic, copy) NSArray<UIView *> *sources;
+// The item a tab ID stands for, made when the bar's contents are: it does not depend on a label
+// being there (Create has none) or on two tabs being told apart by their words.
+@property (nonatomic, copy) NSDictionary<NSString *, UIView *> *lookup;
 @end
 
 @implementation SGRTabBarMirror
 - (void)customBar:(SGRCustomBar *)bar didPickTab:(NSString *)tabID again:(BOOL)again {
-    for (UIView *source in self.sources) {
-        if (![labelIn(source).text isEqualToString:tabID]) continue;
-        forwardTap(source);
-        if ([tabID isEqualToString:@"Search"] && SGFlag(SGRKeyNavbarSearchKeyboard, NO)) {
-            dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(0.45 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
-                [SGRTabBarMirror focusSearch];
-            });
+    UIView *source = self.lookup[tabID];
+    if (!source) {
+        for (UIView *candidate in self.sources) {
+            if (![labelIn(candidate).text isEqualToString:tabID]) continue;
+            source = candidate;
+            break;
         }
-        return;
+    }
+    if (!source) return;
+    forwardTap(source);
+    // The selection follows at once, not on the next layout pass.
+    [bar setSelectedTabID:tabID animated:YES];
+    if ([tabID isEqualToString:@"Search"] && SGFlag(SGRKeyNavbarSearchKeyboard, NO)) {
+        dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(0.45 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
+            [SGRTabBarMirror focusSearch];
+        });
     }
 }
 
@@ -508,10 +544,20 @@ static void syncBar(UIView *stockBar) {
 
     NSArray<UIView *> *sources = tabItems(stockBar);
     if (!sources.count) return;
+
+    // An icon view Spotify has not built yet is looked for again shortly, not on the next touch:
+    // the first pass lays the row out before its items have frames, so glyphOf has nothing to draw.
+    // One chain of looks per bar, and a new set of tabs starts it over.
+    NSMutableDictionary *retry = objc_getAssociatedObject(stockBar, &kRetryKey);
+    if (!retry) {
+        retry = [NSMutableDictionary dictionary];
+        objc_setAssociatedObject(stockBar, &kRetryKey, retry, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+    }
     // An item with no title is drawn by UIKit as its glyph alone, centred, on a bar of the same height.
     BOOL hideLabels = SGFlag(SGRKeyNavbarHideLabels, YES);
 
     if (![sources isEqualToArray:bar.sources]) {
+        retry[@"used"] = @0;
         NSMutableArray<UITabBarItem *> *items = [NSMutableArray array];
         for (UIView *source in sources) [items addObject:[[UITabBarItem alloc] initWithTitle:hideLabels ? nil : labelIn(source).text image:nil tag:items.count]];
         bar.sources = sources;
@@ -559,6 +605,7 @@ static void syncBar(UIView *stockBar) {
         [host addSubview:custom];
     }
     mirror.sources = sources;
+    NSMutableDictionary<NSString *, UIView *> *lookup = [NSMutableDictionary dictionary];
     NSMutableArray<SGRBarTabContent *> *contents = [NSMutableArray array];
     NSString *activeTitle = nil;
     for (UIView *source in sources) {
@@ -569,17 +616,21 @@ static void syncBar(UIView *stockBar) {
         content.image = glyphOf(source, NO);
         content.selectedImage = glyphOf(source, YES) ?: content.image;
         content.tapAction = SGRBarActionTab;
+        if (!lookup[title]) lookup[title] = source;
         [contents addObject:content];
         if (!activeTitle && isActive(source)) activeTitle = title;
     }
+    mirror.lookup = lookup;
     [custom setTabs:contents];
     if (activeTitle) [custom setSelectedTabID:activeTitle animated:NO];
     custom.hidden = !own;
     bar.hidden = own;
     // An icon view Spotify has not built yet is looked for again shortly, not on the next touch.
-    static NSUInteger retries;
-    if (missing && retries++ < 40) {
+    if (missing && !retry[@"pending"] && [retry[@"used"] unsignedIntegerValue] < 40) {
+        retry[@"used"] = @([retry[@"used"] unsignedIntegerValue] + 1);
+        retry[@"pending"] = @YES;
         dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(0.25 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
+            [retry removeObjectForKey:@"pending"];
             syncBar(stockBar);
         });
     }
@@ -673,6 +724,7 @@ static void itemDidLayOut(UIView *item) {
 %end
 
 %ctor {
+    SGMigrateKey(SGRKeyCustomTabCompactWas, SGRKeyCustomTabCompact);
     if (!SGRedesignedUI()) return;
     %init;
     SGRequireClasses(@[

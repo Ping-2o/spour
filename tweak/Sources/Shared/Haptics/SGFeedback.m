@@ -15,6 +15,8 @@ typedef struct {
     CGFloat intensity;
 } Tap;
 
+NSString *const SGKeyMusicHaptics = @"spotifyglass.haptics.music";
+
 static const NSInteger kSelection = -1;
 // A rigid impact at this intensity stands in for a selection tick (a bet: UIKit gives the tick no number).
 static const CGFloat kTickIntensity = 0.5;

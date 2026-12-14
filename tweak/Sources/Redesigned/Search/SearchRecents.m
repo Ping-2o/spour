@@ -1,7 +1,7 @@
 // Search redesign: the recent searches and their clear button. What was searched is kept in
-// spotifyglass.search.recents, newest first, as dictionaries with the query, the title that was opened
-// and its URI; a bare query has only the first. The list is small and capped, and the same query again
-// moves to the front rather than piling up.
+// spotifyglass.redesign.search.recentSearches, newest first, as dictionaries with the query, the title
+// that was opened and its URI; a bare query has only the first. The list is small and capped, and the
+// same query again moves to the front rather than piling up.
 #import "Core/SGCore.h"
 #import "Redesigned/Kit/SGRKit.h"
 #import "Search.h"
@@ -9,7 +9,7 @@
 static const NSUInteger kRecentLimit = 8;
 
 NSArray<NSDictionary *> *SGRSearchRecentEntries(void) {
-    NSArray *stored = [NSUserDefaults.standardUserDefaults arrayForKey:SGKeySearchRecents];
+    NSArray *stored = [NSUserDefaults.standardUserDefaults arrayForKey:SGRKeySearchRecentsData];
     NSMutableArray<NSDictionary *> *entries = [NSMutableArray array];
     for (id entry in stored) {
         if ([entry isKindOfClass:NSDictionary.class]) {
@@ -33,11 +33,11 @@ void SGRSearchRememberQuery(NSString *query, NSString *title, NSString *uri) {
     if (uri.length) entry[@"uri"] = uri;
     [entries insertObject:entry atIndex:0];
     while (entries.count > kRecentLimit) [entries removeLastObject];
-    [NSUserDefaults.standardUserDefaults setObject:entries forKey:SGKeySearchRecents];
+    [NSUserDefaults.standardUserDefaults setObject:entries forKey:SGRKeySearchRecentsData];
 }
 
 void SGRSearchForgetRecents(void) {
-    [NSUserDefaults.standardUserDefaults removeObjectForKey:SGKeySearchRecents];
+    [NSUserDefaults.standardUserDefaults removeObjectForKey:SGRKeySearchRecentsData];
 }
 
 @implementation SGRRecentsClear

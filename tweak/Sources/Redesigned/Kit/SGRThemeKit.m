@@ -36,7 +36,11 @@ static NSArray<SGRTheme *> *SGRThemeLibrary(void) {
             if (theme) [themes addObject:theme];
         }
     }
-    if (!themes.count) [themes addObject:[SGRTheme new]];
+    if (!themes.count) {
+        // Chroma boots on its named `chroma.black` preset; an empty "My theme" stays next to it.
+        [themes addObject:[SGRTheme blackTheme]];
+        [themes addObject:[SGRTheme new]];
+    }
     return themes;
 }
 
@@ -73,6 +77,23 @@ static void SGRThemeSave(SGRTheme *theme) {
         _pagePerPage = @{};
     }
     return self;
+}
+
+// Chroma's default preset. Only the black page and the #2F5BFF accent are provable from the
+// reference (the preset names and accented blue); the neutral ink and field are the readable
+// companions of black, not values read from it.
++ (instancetype)blackTheme {
+    SGRTheme *theme = [self new];
+    theme.themeID = @"chroma.black";
+    theme.name = @"Black";
+    theme.appearance = 0;
+    theme.seeds = @{
+        @"background": @"#000000",
+        @"field": @"#0A0A0A",
+        @"accent": @"#2F5BFF",
+        @"ink": @"#FFFFFF",
+    };
+    return theme;
 }
 
 - (id)copyWithZone:(NSZone *)zone {

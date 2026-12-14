@@ -21,7 +21,11 @@
 // Tapping Search opens the keyboard with it.
 #define SGRKeyNavbarSearchKeyboard @"spotifyglass.redesign.navbar.searchKeyboard"
 // Tabs of the mod's own show their glyph alone.
-#define SGRKeyCustomTabCompact @"spotifyglass.custom-tab.compact"
+#define SGRKeyCustomTabCompact @"spotifyglass.redesign.custom-tab.compact"
+// What it was called before it took the redesign prefix; the tab bar moves it over.
+#define SGRKeyCustomTabCompactWas @"spotifyglass.custom-tab.compact"
+// The tab bar and its editor tint the icons with the accent colour.
+#define SGRKeyTabTint @"spotifyglass.redesign.tab.tint"
 
 extern NSString *const SGRNavbarID;      // NSString, the entry's identity
 extern NSString *const SGRNavbarTitle;   // NSString, the name in the settings list and under the icon

@@ -8,17 +8,35 @@ typedef NS_ENUM(NSInteger, SGRGlassMode) {
     SGRGlassModeSolid,
 };
 
+// UIGlassEffect's options, declared here instead of imported so the file builds against an SDK
+// without them; they are only asked for on an OS that has the class (SGRGlassModeGlass).
+@interface NSObject (SGRGlassOptions)
++ (id)effectWithStyle:(NSInteger)style;
+- (void)setTintColor:(UIColor *)tintColor;
+- (void)setInteractive:(BOOL)interactive;
+@end
+
 static SGRGlassMode glassMode(void) {
     if (SGRReduceTransparency()) return SGRGlassModeSolid;
     if (@available(iOS 26.0, *)) return SGRGlassModeGlass;
     return SGRGlassModeBlur;
 }
 
+// Regular or Clear, the chosen tint and touch, on top of the material Core makes.
+static UIVisualEffect *glassEffect(void) {
+    id glassClass = NSClassFromString(@"UIGlassEffect");
+    if (![glassClass respondsToSelector:@selector(effectWithStyle:)]) return SGGlassEffect();
+    id effect = [glassClass effectWithStyle:(NSInteger)SGRGlassLookStyle()];
+    if ([effect respondsToSelector:@selector(setTintColor:)]) [effect setTintColor:SGRGlassTintColor()];
+    if (SGRGlassTouchEnabled() && [effect respondsToSelector:@selector(setInteractive:)]) [effect setInteractive:YES];
+    return effect;
+}
+
 static UIView *newShape(SGRGlassMode mode) {
     UIView *shape;
     switch (mode) {
         case SGRGlassModeGlass:
-            shape = [[UIVisualEffectView alloc] initWithEffect:SGGlassEffect()];
+            shape = [[UIVisualEffectView alloc] initWithEffect:glassEffect()];
             break;
         case SGRGlassModeBlur:
             shape = [[UIVisualEffectView alloc] initWithEffect:[UIBlurEffect effectWithStyle:UIBlurEffectStyleSystemThinMaterialDark]];
@@ -35,7 +53,12 @@ static UIView *newShape(SGRGlassMode mode) {
 
 #pragma mark - inside a control
 
-static char kInsideModeKey, kFilmKey;
+static char kInsideLookKey, kFilmKey;
+
+// Everything that changes the material a shape draws: the mode, and the look picked in Appearance.
+static NSInteger glassLook(void) {
+    return glassMode() | (SGRGlassLookStyle() << 4) | (SGRGlassTintChoice() << 8) | (SGRGlassTouchEnabled() << 12);
+}
 
 // The film that makes a shape prominent, inside the effect's own content view so the corners clip it.
 static void keepFilm(UIView *shape, BOOL prominent, SGRGlassMode mode) {
@@ -70,8 +93,9 @@ static void keepFilm(UIView *shape, BOOL prominent, SGRGlassMode mode) {
 static UIView *glassInside(UIView *control, const void *key, CGSize size, BOOL capsule, BOOL prominent) {
     if (!control || !key) return nil;
     SGRGlassMode mode = glassMode();
+    NSInteger look = glassLook();
     UIView *shape = objc_getAssociatedObject(control, key);
-    if (shape && [objc_getAssociatedObject(shape, &kInsideModeKey) integerValue] != mode) {
+    if (shape && [objc_getAssociatedObject(shape, &kInsideLookKey) integerValue] != look) {
         [shape removeFromSuperview];
         shape = nil;
     }
@@ -80,7 +104,7 @@ static UIView *glassInside(UIView *control, const void *key, CGSize size, BOOL c
         shape.accessibilityElementsHidden = YES;
         shape.autoresizingMask = UIViewAutoresizingFlexibleLeftMargin | UIViewAutoresizingFlexibleRightMargin
                                | UIViewAutoresizingFlexibleTopMargin | UIViewAutoresizingFlexibleBottomMargin;
-        objc_setAssociatedObject(shape, &kInsideModeKey, @(mode), OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+        objc_setAssociatedObject(shape, &kInsideLookKey, @(look), OBJC_ASSOCIATION_RETAIN_NONATOMIC);
         objc_setAssociatedObject(control, key, shape, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
     }
     if (shape.superview != control) [control addSubview:shape];

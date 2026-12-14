@@ -32,6 +32,9 @@
 // The artwork's colours moving behind the player (on until switched off), or the blurred artwork held
 // still; the row is on the Now playing page (Redesigned/NowPlayingBar/NowPlayingBarSettings.m).
 #define SGRKeyPlayerMotion @"spotifyglass.redesign.player.movingBackground"
+// The Chroma shader the player background draws by name, when one is stored; Cover (Chroma's
+// backdrop) is drawn otherwise (PlayerShader.h).
+#define SGRKeyPlayerShader @"spotifyglass.redesign.player.shader"
 #pragma mark - the ⋯ menu (PlayerMenu.x)
 
 // Marks a sheet opened soon after a tap on `button`, the player's ⋯, as the one the menu takes over, and

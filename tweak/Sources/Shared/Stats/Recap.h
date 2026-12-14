@@ -3,8 +3,11 @@
 #import <Foundation/Foundation.h>
 
 #define SGKeyRecapAnnounce @"spotifyglass.recap.announce"
-#define SGKeyRecapSeen @"spotipw.recap.seen"
-#define SGKeyRecapAnnounced @"spotipw.recap.announced"
+#define SGKeyRecapSeen @"spotifyglass.recap.seen"
+#define SGKeyRecapAnnounced @"spotifyglass.recap.announced"
+// What they were called under the old name; SGRecapNoteDue moves them over.
+#define SGKeyRecapSeenWas @"spotipw.recap.seen"
+#define SGKeyRecapAnnouncedWas @"spotipw.recap.announced"
 
 // spotifyglass.recapDueDidChange: a weekly, monthly or yearly recap came due.
 extern NSNotificationName const SGRecapDueDidChangeNotification;

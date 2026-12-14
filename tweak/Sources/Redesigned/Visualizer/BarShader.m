@@ -21,6 +21,7 @@
     UIImage *_cover;
     void (^_becameReady)(void);
     BOOL _readyTold;
+    id _shaderObserver;
 }
 
 + (instancetype)shaderWithSource:(id<SGRBarShaderSource>)source identifier:(NSString *)identifier {
@@ -54,11 +55,16 @@
     [self setShows:_shows];
     [self setCover:nil];
     [self update];
+    _shaderObserver = [NSNotificationCenter.defaultCenter addObserverForName:SGRBarShaderDidChangeNotification
+        object:nil queue:NSOperationQueue.mainQueue usingBlock:^(NSNotification *note) {
+        [weak update];
+    }];
     SGAddPlayerStateObserver(self);
     return self;
 }
 
 - (void)dealloc {
+    if (_shaderObserver) [NSNotificationCenter.defaultCenter removeObserver:_shaderObserver];
     for (SGVisualizerView *view in _layerViews) view.running = NO;
     _becameReady = nil;
 }
@@ -193,9 +199,11 @@
     _moment.tabCount = MAX(_moment.tabCount, 1);
     _moment.islandCount = MAX(_moment.islandCount, 0);
 
-    NSString *shader = [NSUserDefaults.standardUserDefaults stringForKey:SGRKeyBarShader];
+    // The bar's shader is one of Chroma's five, by name; SGRBarShaderID falls back to Waveform
+    // (and logs why) when the stored one is gone.
+    NSString *shader = SGRBarShaderID();
     for (SGVisualizerView *view in _layerViews) {
-        view.shader = shader.length ? shader : @"default";
+        view.shader = shader;
         view.lyricsCovered = _covered;
     }
     if (now - _morphAt > 0.4) { _morphAt = now; _morphChanges++; }

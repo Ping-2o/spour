@@ -1,11 +1,12 @@
-// Seek tap: a tap or drag anywhere along the player's progress slider seeks there, instead of only
-// the thumb being draggable. The watcher is a gesture of its own so it can read the whole track while
-// Spotify's slider keeps its own tracking; it sets the slider's value and sends value changed, which
-// is what the player already listens for.
+// Seek: a tap or drag anywhere along the player's progress track seeks there, and a real UISlider
+// under it is moved too. The watcher is a gesture of its own, so it reads the whole track while
+// Spotify's own slider keeps its tracking; it never cancels touches and never prevents another
+// gesture.
 //
-// The host is the duration unit the redesign already styles (PlayerControls.x): on each layout the
-// first UISlider under it gets one watcher. No slider under it means nothing is attached; the class is
-// in the tree only as an accessibility id in the notes, so a device log says which view it lands on.
+// The host is the duration unit the redesign already styles (PlayerControls.x). On each layout its
+// widest low view is the track - a UISlider if there is one, otherwise whatever wide, flat view the
+// slider is drawn in. The attach logs the class and size once, so a device says what it found, and
+// when nothing wide enough is there it says that too.
 #import "Core/SGCore.h"
 #import "Shared/Player/PlayerState.h"
 
@@ -19,44 +20,55 @@
 @implementation SGRSeekTapWatcher {
     UITouch *_touch;
     CGPoint _start;
+    CFTimeInterval _last;
 }
 
 - (BOOL)takes:(UIView *)view {
-    return [view isKindOfClass:UISlider.class];
+    if (!view) return NO;
+    CGSize size = view.bounds.size;
+    return [view isKindOfClass:UISlider.class] || (size.width >= 120 && size.height <= 44);
 }
 
-- (void)seekTo:(CGFloat)x {
+- (UIView *)host {
+    return self.taken ?: self.view;
+}
+
+- (void)seek:(CGFloat)x {
+    UIView *host = [self host];
+    SPTPlayerState *state = SGPlayerState();
+    id<SPTPlayer> player = SGPlayer();
+    if (!host || !state || !player || state.duration <= 0) return;
+    CGFloat width = MAX(1, CGRectGetWidth(host.bounds));
+    double position = MAX(0, MIN(state.duration, state.duration * x / width));
+    [player seekTo:position];
     UISlider *slider = self.slider;
-    if (!slider) return;
-    CGFloat width = MAX(1, CGRectGetWidth(slider.bounds));
-    float fraction = (float)MAX(0, MIN(1, x / width));
-    float value = slider.minimumValue + fraction * (slider.maximumValue - slider.minimumValue);
-    [slider setValue:value animated:NO];
-    [slider sendActionsForControlEvents:UIControlEventValueChanged];
+    if (slider) [slider setValue:(float)position animated:NO];
 }
 
 - (void)touchesBegan:(NSSet<UITouch *> *)touches withEvent:(UIEvent *)event {
     UITouch *touch = touches.anyObject;
-    UISlider *slider = self.slider;
-    if (!touch || !slider) return;
-    CGPoint point = [touch locationInView:slider];
-    if (!CGRectContainsPoint(CGRectInset(slider.bounds, -8, -12), point)) return;
+    UIView *host = [self host];
+    if (!touch || !host) return;
+    CGPoint point = [touch locationInView:host];
+    if (!CGRectContainsPoint(CGRectInset(host.bounds, -8, -12), point)) return;
     _touch = touch;
     _start = point;
+    _last = 0;
     self.state = UIGestureRecognizerStateBegan;
 }
 
 - (void)touchesMoved:(NSSet<UITouch *> *)touches withEvent:(UIEvent *)event {
     if (!_touch || ![touches containsObject:_touch]) return;
-    CGPoint point = [_touch locationInView:self.slider];
-    if (fabs(point.x - _start.x) < 6) return;
-    [self seekTo:point.x];
+    CFTimeInterval now = CACurrentMediaTime();
+    if (now - _last < 0.08) return;
+    _last = now;
+    [self seek:[_touch locationInView:[self host]].x];
     self.state = UIGestureRecognizerStateChanged;
 }
 
 - (void)touchesEnded:(NSSet<UITouch *> *)touches withEvent:(UIEvent *)event {
     if (_touch && [touches containsObject:_touch]) {
-        [self seekTo:[_touch locationInView:self.slider].x];
+        [self seek:[_touch locationInView:[self host]].x];
         self.state = UIGestureRecognizerStateEnded;
     }
     _touch = nil;
@@ -73,7 +85,7 @@
 }
 
 - (BOOL)canPreventGestureRecognizer:(UIGestureRecognizer *)other {
-    return [other isKindOfClass:UITapGestureRecognizer.class];
+    return NO;
 }
 
 @end
@@ -87,20 +99,49 @@ static UISlider *sliderIn(UIView *view) {
     return nil;
 }
 
+static UIView *trackIn(UIView *root) {
+    UISlider *slider = sliderIn(root);
+    if (slider) return slider;
+    __block UIView *best = nil;
+    __block CGFloat bestScore = 0;
+    SGForEachView(root, ^(UIView *view) {
+        if (view.hidden || view.alpha < 0.05) return;
+        CGSize size = view.bounds.size;
+        if (size.width < 120 || size.height > 44) return;
+        CGFloat score = size.width * MIN(size.width / MAX(1, size.height), 30);
+        if (score > bestScore) {
+            bestScore = score;
+            best = view;
+        }
+    });
+    return best;
+}
+
 static char kSeekKey;
+static __weak UIView *sg_loggedHost;
 
 %hook _TtC20NowPlaying_ModesImpl19DurationElementUnit
 - (void)layoutSubviews {
     %orig;
     UIView *host = (UIView *)self;
-    UISlider *slider = sliderIn(host);
-    if (!slider || objc_getAssociatedObject(slider, &kSeekKey)) return;
+    UIView *track = trackIn(host);
+    if (!track) {
+        if (sg_loggedHost != host) {
+            sg_loggedHost = host;
+            SGLog(@"seek: no progress track under %@ %.0fx%.0f", NSStringFromClass(host.class),
+                  host.bounds.size.width, host.bounds.size.height);
+        }
+        return;
+    }
+    if (objc_getAssociatedObject(track, &kSeekKey)) return;
     SGRSeekTapWatcher *watcher = [[SGRSeekTapWatcher alloc] initWithTarget:nil action:NULL];
-    watcher.slider = slider;
+    watcher.taken = track;
+    watcher.slider = sliderIn(track);
     watcher.cancelsTouchesInView = NO;
-    [slider addGestureRecognizer:watcher];
-    objc_setAssociatedObject(slider, &kSeekKey, watcher, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
-    SGLog(@"seek tap: attached to %@ %.0fx%.0f", NSStringFromClass(slider.class), slider.bounds.size.width, slider.bounds.size.height);
+    [track addGestureRecognizer:watcher];
+    objc_setAssociatedObject(track, &kSeekKey, watcher, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+    SGLog(@"seek: attached to %@ %.0fx%.0f (slider %@)", NSStringFromClass(track.class), track.bounds.size.width,
+          track.bounds.size.height, watcher.slider ? @"yes" : @"no");
 }
 %end
 

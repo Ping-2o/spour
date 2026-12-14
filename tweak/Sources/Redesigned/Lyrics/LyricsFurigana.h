@@ -6,8 +6,6 @@
 
 @class SGKaraokeLine;
 
-#define SGRKeyLyricsFurigana @"spotifyglass.redesign.lyricsFurigana"   // off until switched on
-
 // The rubies of a line: each reading over the words it covers, timed by them. A line with no
 // Japanese in it has none.
 NSArray<SGKaraokeRuby *> *SGRFuriganaForLine(SGKaraokeLine *line);

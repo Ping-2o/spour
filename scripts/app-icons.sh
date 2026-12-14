@@ -6,8 +6,10 @@
 # Each icon is an Icon Composer document without its artwork: the Spotify logo is read out of the IPA's own
 # asset catalog, so the repo carries none of Spotify's. actool compiles the icons, car-tool.m merges their
 # Liquid Glass stacks into Spotify's Assets.car (no flattened fallbacks, so iOS 26 and up draws them),
-# CFBundleAlternateIcons lists them, and a 60 pt picture of each goes to SGAppIconPreviews/ for the list.
-# Spotify.icon is the stock icon's look, drawn for its picture only.
+# CFBundleAlternateIcons lists them as CFBundleIconFiles (the loose SGAppIcon<Name>{60x60,76x76,83.5x83.5}@Nx
+# pictures written beside Info.plist, the shape Chroma's build uses) and as CFBundleIconName (the catalog
+# names), and a 60 pt picture of each goes to SGAppIconPreviews/ for the list. Spotify.icon is the stock
+# icon's look, drawn for its picture only.
 #
 # Without Xcode 26's Icon Composer, or without the logo in a later Spotify, the IPA is left as it was and
 # the setting is not offered.
@@ -34,7 +36,8 @@ xcrun clang -fobjc-arc -framework Foundation -F/System/Library/PrivateFrameworks
 "$WORK/car-tool" svg "$CAR" AppIcon_Assets/Logo "$WORK/Logo.svg" || skip "no logo in Spotify's icon"
 
 NAMES=()
-PREVIEWS="$WORK/${APP_DIR}SGAppIconPreviews"
+APP="$WORK/${APP_DIR%/}"
+PREVIEWS="$APP/SGAppIconPreviews"
 mkdir -p "$PREVIEWS" "$WORK/art"
 for TEMPLATE in "$ROOT"/icons/*.icon; do
   NAME="$(basename "$TEMPLATE" .icon)"
@@ -43,7 +46,16 @@ for TEMPLATE in "$ROOT"/icons/*.icon; do
   cp "$WORK/Logo.svg" "$WORK/art/$NAME.icon/Assets/Logo.svg"
   "$ICTOOL" "$WORK/art/$NAME.icon" --export-image --output-file "$PREVIEWS/$NAME.png" --platform iOS \
     --rendition Default --width 60 --height 60 --scale 3 >/dev/null 2>&1 || skip "ictool could not draw $NAME"
-  [ "$NAME" = Spotify ] || NAMES+=("$NAME")
+  [ "$NAME" = Spotify ] && continue
+  NAMES+=("$NAME")
+  # The pictures CFBundleIconFiles names, at the sizes Spotify's Info.plist registers for an
+  # alternate icon: 60 pt @2x/@3x for the phone (and the iPad), 76 and 83.5 pt @2x for the iPad.
+  for SPEC in "60x60:60:2:" "60x60:60:3:" "76x76:76:2:~ipad" "83.5x83.5:83.5:2:~ipad"; do
+    IFS=: read -r BASE PT SCALE IDIOM <<<"$SPEC"
+    "$ICTOOL" "$WORK/art/$NAME.icon" --export-image --output-file "$APP/SGAppIcon$NAME$BASE@${SCALE}x$IDIOM.png" \
+      --platform iOS --rendition Default --width "$PT" --height "$PT" --scale "$SCALE" >/dev/null 2>&1 \
+      || skip "ictool could not draw $NAME"
+  done
 done
 
 # An asset's identifier in the catalog is a hash of its name, and one already taken by Spotify's makes
@@ -78,12 +90,18 @@ import plistlib, sys
 path, suffix, names = sys.argv[1], sys.argv[2], sys.argv[3:]
 with open(path, "rb") as f:
     info = plistlib.load(f)
-alternates = {f"SGAppIcon{n}": {"CFBundleIconName": f"SGAppIcon{n}{suffix}"} for n in names}
-for key in ("CFBundleIcons", "CFBundleIcons~ipad"):
-    info.setdefault(key, {})["CFBundleAlternateIcons"] = alternates
+# CFBundleIconFiles is the shape Chroma's Info.plist uses (and the one iOS resolves without the
+# asset catalog): the loose PNGs written next to it. CFBundleIconName stays so iOS 26 can also
+# draw the Liquid Glass stacks from Assets.car, which actool itself registers this way.
+def entry(n, files):
+    return {"CFBundleIconFiles": files, "CFBundleIconName": f"SGAppIcon{n}{suffix}"}
+phone = {f"SGAppIcon{n}": entry(n, [f"SGAppIcon{n}60x60"]) for n in names}
+pad = {f"SGAppIcon{n}": entry(n, [f"SGAppIcon{n}60x60", f"SGAppIcon{n}76x76", f"SGAppIcon{n}83.5x83.5"]) for n in names}
+info.setdefault("CFBundleIcons", {})["CFBundleAlternateIcons"] = phone
+info.setdefault("CFBundleIcons~ipad", {})["CFBundleAlternateIcons"] = pad
 with open(path, "wb") as f:
     plistlib.dump(info, f, fmt=plistlib.FMT_BINARY)
 EOF
 
-(cd "$WORK" && zip -q "$OUT_ABS" "${APP_DIR}Assets.car" "${APP_DIR}Info.plist" "${APP_DIR}SGAppIconPreviews/"*.png)
+(cd "$WORK" && zip -q "$OUT_ABS" "${APP_DIR}Assets.car" "${APP_DIR}Info.plist" "${APP_DIR}SGAppIconPreviews/"*.png "${APP_DIR}SGAppIcon"*.png)
 echo "    ${NAMES[*]}${SUFFIX:+ (compiled as SGAppIcon<Name>$SUFFIX)}"

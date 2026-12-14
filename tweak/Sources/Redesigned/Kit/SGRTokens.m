@@ -45,6 +45,52 @@ UIColor *SGRSolidGlassFill(void) {
     return [UIColor colorWithWhite:1 alpha:0.16];
 }
 
+SGRGlassLook SGRGlassLookStyle(void) {
+    NSInteger style = SGInt(SGRKeyGlassStyle, SGRGlassLookRegular);
+    return style == SGRGlassLookClear ? SGRGlassLookClear : SGRGlassLookRegular;
+}
+
+SGRGlassTint SGRGlassTintChoice(void) {
+    NSInteger tint = SGInt(SGRKeyGlassTint, SGRGlassTintNone);
+    return tint == SGRGlassTintLight || tint == SGRGlassTintDark ? (SGRGlassTint)tint : SGRGlassTintNone;
+}
+
+BOOL SGRGlassTouchEnabled(void) {
+    // An unset switch is on, which is Chroma's default for this one too.
+    return SGEnabled(SGRKeyGlassTouch);
+}
+
+UIColor *SGRGlassTintColor(void) {
+    switch (SGRGlassTintChoice()) {
+        case SGRGlassTintLight: return UIColor.whiteColor;
+        case SGRGlassTintDark: return UIColor.blackColor;
+        case SGRGlassTintNone: break;
+    }
+    return nil;
+}
+
+CGFloat SGRChromeTone(void) {
+    id stored = [NSUserDefaults.standardUserDefaults objectForKey:SGRKeyChromeTone];
+    return [stored respondsToSelector:@selector(doubleValue)] ? [stored doubleValue] : 0;
+}
+
+UIColor *SGRTabBarGlassColor(void) {
+    id stored = [NSUserDefaults.standardUserDefaults objectForKey:SGRKeyTabBarGlassColor];
+    unsigned long long argb = 0;
+    if ([stored isKindOfClass:NSString.class]) {
+        const char *hex = [stored UTF8String];
+        if (hex && hex[0] == '#') hex++;
+        argb = hex ? strtoull(hex, NULL, 16) : 0;
+    } else if ([stored respondsToSelector:@selector(unsignedLongLongValue)]) {
+        argb = [stored unsignedLongLongValue];
+    }
+    if (!argb) return nil;
+    return [UIColor colorWithRed:((argb >> 16) & 0xFF) / 255.0
+                           green:((argb >> 8) & 0xFF) / 255.0
+                            blue:(argb & 0xFF) / 255.0
+                           alpha:((argb >> 24) & 0xFF) / 255.0];
+}
+
 UIColor *SGRHairline(void) {
     return [UIColor colorWithWhite:1 alpha:SGRIncreaseContrast() ? 0.20 : 0.12];
 }

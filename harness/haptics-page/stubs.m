@@ -10,3 +10,10 @@ void SGSetMusicHapticsEnabled(BOOL on) {
 void SGMusicHapticsSettingsChanged(void) {
     NSLog(@"[harness] Music Haptics reads strength %.0f%%, follows %ld", SGHapticsStrength(SGKeyMusicStrength) * 100, (long)SGMusicHapticsFollows());
 }
+
+// MusicHaptics.x's live level, which the card's ticker reads; the harness plays no audio.
+void SGVibrationsLive(float *level, BOOL *rumble, NSUInteger *hits) {
+    if (level) *level = 0;
+    if (rumble) *rumble = NO;
+    if (hits) *hits = 0;
+}

@@ -163,7 +163,10 @@ static void blocked(NSString *what) {
     id result = %orig;
     // The ivar, for the C++ that writes it without going through the setter.
     Ivar ivar = class_getInstanceVariable(object_getClass(self), "_expiresAt");
-    if (ivar) object_setIvar(self, ivar, [NSDate dateWithTimeIntervalSinceNow:365 * 24 * 60 * 60]);
+    const char *type = ivar ? ivar_getTypeEncoding(ivar) : NULL;
+    // Only an object ivar takes an NSDate: a Swift struct or scalar would be corrupted (and its old
+    // bits released as an object) by object_setIvar. An empty encoding is never an object.
+    if (ivar && type && type[0] == '@') object_setIvar(self, ivar, [NSDate dateWithTimeIntervalSinceNow:365 * 24 * 60 * 60]);
     return result;
 }
 %end

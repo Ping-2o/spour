@@ -56,17 +56,11 @@ static NSString *summarize(id object, NSUInteger depth) {
         count = 0;
         Ivar *ivars = class_copyIvarList(cls, &count);
         for (unsigned i = 0; i < count; i++) {
-            const char *type = ivar_getTypeEncoding(ivars[i]);
-            if (!type || type[0] != '@') continue;
             NSString *name = [@(ivar_getName(ivars[i])) stringByReplacingOccurrencesOfString:@"_" withString:@""];
             if ([seen containsObject:name]) continue;
             [seen addObject:name];
-            id value = nil;
-            @try {
-                value = object_getIvar(object, ivars[i]);
-            } @catch (NSException *exception) {
-                continue;
-            }
+            // An empty encoding is a Swift enum/struct/scalar, not an object: never retain it.
+            id value = SGCheckedObjectIvar(object, ivars[i], nil);
             [parts addObject:[NSString stringWithFormat:@"%@=%@", name, readable(value, depth)]];
         }
         free(ivars);

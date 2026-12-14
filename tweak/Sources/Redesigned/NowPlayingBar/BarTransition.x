@@ -81,9 +81,11 @@ static void backWithGlass(UIView *snapshot, UIView *source, NSString *what) {
     if (logged++ < 4) SGLog(@"player transition: %@ stand-in got %lu glass panes", what, (unsigned long)panes.count);
 }
 
+// The four names are views; a Swift ivar with no object encoding is refused rather than retained.
 static id ivarNamed(id object, const char *name) {
+    if (!object) return nil;
     Ivar ivar = class_getInstanceVariable(object_getClass(object), name);
-    return ivar ? object_getIvar(object, ivar) : nil;
+    return SGCheckedObjectIvar(object, ivar, UIView.class);
 }
 
 %hook _TtC19MainUI_TabBarUIImpl24CompactOverlayTransition

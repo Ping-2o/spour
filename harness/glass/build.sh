@@ -9,10 +9,10 @@ rm -rf "$OUT"; mkdir -p "$OUT/GlassHarness.app"
 SDK=$(xcrun --sdk iphonesimulator --show-sdk-path)
 xcrun -sdk iphonesimulator clang -target arm64-apple-ios26.0-simulator -fobjc-arc -g -O0 \
     -I"$SRC" -isysroot "$SDK" -Wno-deprecated-declarations \
-    "$(dirname "$0")/main.m" \
+    "$(dirname "$0")/main.m" "$(dirname "$0")/stubs.m" \
     "$SRC"/Redesigned/Kit/SGRGlass.m "$SRC"/Redesigned/Kit/SGRTokens.m \
     "$SRC"/Core/SGLog.m "$SRC"/Core/SGPrefs.m "$SRC"/Core/SGGlass.m "$SRC"/Core/SGUIMode.m \
-    -framework UIKit -framework QuartzCore -framework CoreGraphics -framework CoreText -framework Foundation \
+    -framework UIKit -framework QuartzCore -framework CoreGraphics -framework CoreText -framework UniformTypeIdentifiers -framework Foundation \
     -o "$OUT/GlassHarness.app/GlassHarness"
 
 cat > "$OUT/GlassHarness.app/Info.plist" <<'PLIST'

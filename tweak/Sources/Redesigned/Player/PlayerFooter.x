@@ -228,7 +228,8 @@ static void lowerRow(UIView *row) {
     UIView *host = ((UIViewController *)self).viewIfLoaded;
     if (!host) return;
     // The unit lays out before its row does, and the moves are measured from where the row put things.
-    [SGRowIn(host) layoutIfNeeded];
+    UIView *row = SGRowIn(host);
+    [row layoutIfNeeded];
     CGFloat width = host.bounds.size.width, middleY = CGRectGetMidY(host.bounds);
     BOOL rtl = host.effectiveUserInterfaceLayoutDirection == UIUserInterfaceLayoutDirectionRightToLeft;
 
@@ -240,11 +241,6 @@ static void lowerRow(UIView *row) {
     UIView *trimmer = SGRFindByIdentifier(host, @"nowplaying-npv-media-trimmer-navigation-button", &kTrimmerKey);
     SGRPlayerVanish(trimmer);
     SGRPlayerVanish(arrangedAround(trimmer, host));
-
-    SGRGlyphButton *lyrics = lyricsGlyphIn(host);
-    lyrics.bounds = CGRectMake(0, 0, 44, 44);
-    lyrics.center = CGPointMake(round(width * (rtl ? kTrailing : kLeading)), middleY);
-    SGRPlayerLyricsChanged();
 
     UIView *connect = SGRFindByIdentifier(host, @"Components.ConnectButtonOutputSwitcher", &kConnectKey);
     UIView *glyph = connectGlyphIn(connect);
@@ -262,6 +258,15 @@ static void lowerRow(UIView *row) {
     SGRUpNextAttachToQueueControl(queue);
 
     lowerRow(host);
+    // The row moves down after the unit lays out, so the lyrics glyph follows it there, and it goes
+    // over everything the footer put above it: at the unit's middle it could sit under the moved row.
+    SGRGlyphButton *lyrics = lyricsGlyphIn(host);
+    lyrics.bounds = CGRectMake(0, 0, 44, 44);
+    CGPoint rowMiddle = row ? [row convertPoint:CGPointMake(0, CGRectGetMidY(row.bounds)) toView:host]
+                            : CGPointMake(0, middleY);
+    lyrics.center = CGPointMake(round(width * (rtl ? kTrailing : kLeading)), rowMiddle.y);
+    [host bringSubviewToFront:lyrics];
+    SGRPlayerLyricsChanged();
     // The volume row, when asked for, sits just above the footer row, inside the player.
     SGRVolumeAttachToPlayer(playerViewFor(host), SGRowIn(host));
 

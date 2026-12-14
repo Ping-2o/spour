@@ -20,11 +20,12 @@ xcrun -sdk iphonesimulator clang -target arm64-apple-ios17.0-simulator -fobjc-ar
     "$SRC"/Redesigned/Kit/SGRTokens.m "$SRC"/Redesigned/Kit/SGRPalette.m "$SRC"/Redesigned/Kit/SGRField.m "$SRC"/Redesigned/Kit/SGRFlow.m \
     "$SRC"/Redesigned/Kit/SGRGlass.m "$SRC"/Redesigned/Kit/SGRGlyph.m "$SRC"/Redesigned/Kit/SGRRestyle.m \
     "$SRC"/Redesigned/Kit/SGRActionRow.m "$SRC"/Redesigned/Kit/SGRDownload.m "$SRC"/Redesigned/Kit/SGRHeaderInfo.m "$SRC"/Redesigned/Kit/SGRReveal.m \
-    "$SRC"/Redesigned/Kit/SGRedesign.m \
+    "$SRC"/Redesigned/Kit/SGRedesign.m "$SRC"/Redesigned/Kit/SGRFonts.m "$SRC"/Settings/SGPage.m "$SRC"/Settings/SGPageStyle.m \
+    "$SRC"/Redesigned/Album/AlbumParts.m "$SRC"/Redesigned/Album/AlbumNotes.m \
     "$SRC"/Shared/LockScreenArtwork/SGAppleArtwork.m "$SRC"/Shared/LockScreenArtwork/SGArtworkFile.m \
-    "$SRC"/Shared/LockScreenArtwork/SGCanvas.m "$SRC"/Shared/Lyrics/Protobuf.m \
+    "$SRC"/Shared/LockScreenArtwork/SGCanvas.m "$SRC"/Shared/AdBlock/Protobuf.m \
     -framework UIKit -framework QuartzCore -framework CoreGraphics -framework CoreImage -framework Foundation -framework Symbols \
-    -framework AVFoundation -framework CoreMedia \
+    -framework CoreText -framework UniformTypeIdentifiers -framework AVFoundation -framework CoreMedia \
     -o "$OUT/AlbumHarness.app/AlbumHarness"
 
 cat > "$OUT/AlbumHarness.app/Info.plist" <<'PLIST'

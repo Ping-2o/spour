@@ -105,6 +105,13 @@ static void styleNowPlayingBar(UIViewController *container) {
 
     CGRect frame = card ? SGFrameIn(card, container.view) : contentBounds(bar, container.view);
     if (CGRectIsNull(frame)) return;
+    // The fallback is a union of content frames, inset outward, so it can reach past the bar
+    // (406x851 inside 390x844 on a phone); the card path is Spotify's own frame and already fits.
+    // Clamped to the container before the height cap, so the glass never draws outside the bar.
+    if (!card) {
+        frame = CGRectIntersection(frame, container.view.bounds);
+        if (CGRectIsNull(frame) || CGRectIsEmpty(frame)) return;
+    }
     frame.size.height = MIN(frame.size.height, 80);
     if (frame.size.height < 30 || frame.size.width < 100) return;
 

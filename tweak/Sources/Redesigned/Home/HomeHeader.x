@@ -132,12 +132,17 @@ static void layoutHeader(UIViewController *page) {
     CGRect frame = CGRectMake(SGRSideMargin, round(CGRectGetMidY(stack.frame) - height / 2), MAX(0, trailing - SGRSideMargin), height);
     if (!CGRectEqualToRect(title.frame, frame)) title.frame = frame;
 
-    static dispatch_once_t once;
-    dispatch_once(&once, ^{
+    // The first pass that laid the header out, not the first pass at all: a page appearing lays out
+    // before its views have a size, and the avatar joins the stack a pass later, so a line off that
+    // pass would record a header 0x0 with no avatar in it (62-device-log.md §3). Search and Library
+    // gate their own line the same way.
+    static BOOL logged;
+    if (!logged && header.window && header.bounds.size.width > 0 && face) {
+        logged = YES;
         SGLog(@"redesign home: header %@, avatar %@ in the stack %@, title %@, scrim %@", NSStringFromCGRect(header.frame),
-              face ? NSStringFromCGRect(face.frame) : @"not found", NSStringFromCGRect(stack.frame), NSStringFromCGRect(frame),
+              NSStringFromCGRect(face.frame), NSStringFromCGRect(stack.frame), NSStringFromCGRect(frame),
               sg_scrim ? @"found" : @"not found");
-    });
+    }
 }
 
 %hook _TtC19Home_FunkisPageImpl20FunkisViewController

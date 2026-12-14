@@ -52,7 +52,7 @@ typedef struct {
 @property (nonatomic) float strength, leanGain, shiftGain, limit, lamp, tapTime;
 @property (nonatomic) BOOL spot, sparkle, seeThrough;
 @property (nonatomic) CGRect frame;
-@property (nonatomic, strong) id tap;
+@property (nonatomic) simd_float2 tap;   // where the last tap was, picture heights from the middle
 - (instancetype)initWithDevice:(id<MTLDevice>)device base:(CGImageRef)base shape:(CGImageRef)shape;
 - (void)encodeAtTime:(float)time tilt:(simd_float4)tilt clear:(BOOL)clear
               target:(id<MTLTexture>)target buffer:(id<MTLCommandBuffer>)buffer;

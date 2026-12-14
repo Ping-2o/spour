@@ -1,5 +1,7 @@
 #import "VisualizerKeys.h"
 #import "Core/SGPrefs.h"
+#import "Shared/Shader/SGShaderCatalog.h"
+#import "Shared/Visualizer/Visualizer.h"
 
 NSNotificationName const SGRBarShaderDidChangeNotification = @"spotifyglass.redesign.tabbar.shaderDidChange";
 NSNotificationName const SGRFluidLookDidChangeNotification = @"spotifyglass.redesign.player.fluidLookDidChange";
@@ -46,4 +48,24 @@ BOOL SGRBarShaderOn(void) {
 
 BOOL SGRBarShaderAllowed(void) {
     return SGRBarShaderOn() && SGFlag(SGRKeyBarShadersGate, YES);
+}
+
+NSString *SGRBarShaderID(void) {
+    NSString *stored = [NSUserDefaults.standardUserDefaults stringForKey:SGRKeyBarShaderID];
+    if ([stored isEqualToString:@"default"]) stored = nil;
+    SGShaderEntry *entry = [SGShaderCatalog.sharedCatalog entryNamed:stored kind:@"bar" fallback:@"BarWaveform"];
+    return entry.name ?: @"BarWaveform";
+}
+
+void SGRSetBarShaderID(NSString *identifier) {
+    if (identifier.length) [NSUserDefaults.standardUserDefaults setObject:identifier forKey:SGRKeyBarShaderID];
+    else [NSUserDefaults.standardUserDefaults removeObjectForKey:SGRKeyBarShaderID];
+    post(SGRBarShaderDidChangeNotification);
+}
+
+NSString *SGRSceneShaderID(void) {
+    NSString *stored = SGVisualizerShaderID();
+    if ([stored isEqualToString:@"default"]) stored = nil;   // the sentinel is no choice, not an error
+    SGShaderEntry *entry = [SGShaderCatalog.sharedCatalog entryNamed:stored kind:@"scene" fallback:@"Bars"];
+    return entry.name ?: @"Bars";
 }

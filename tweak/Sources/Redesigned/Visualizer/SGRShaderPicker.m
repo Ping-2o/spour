@@ -1,5 +1,6 @@
 #import "SGRShaderPicker.h"
 #import "Shared/Visualizer/Visualizer.h"
+#import "Shared/Shader/SGShaderCatalog.h"
 #import "Core/SGCore.h"
 
 @interface SGRShaderPickerCell ()
@@ -66,13 +67,25 @@
 
 - (void)setIdentifier:(NSString *)identifier {
     _identifier = [identifier copy];
-    self.nameLabel.text = [identifier isEqualToString:@"default"] ? @"Default" : identifier;
-    self.badgeLabel.text = [identifier isEqualToString:@"default"] ? @"built in" : @"shader";
+    SGShaderEntry *entry = [SGShaderCatalog.sharedCatalog entryNamed:identifier];
+    self.nameLabel.text = entry.displayName ?: ([identifier isEqualToString:@"default"] ? @"Default" : identifier);
+    self.badgeLabel.text = entry ? (entry.kind.length ? entry.kind : @"shader")
+        : ([identifier isEqualToString:@"default"] ? @"built in" : @"shader");
     self.heartView.hidden = !SGVisualizerFavourite(identifier);
-    self.checkView.hidden = ![identifier isEqualToString:SGVisualizerShaderID() ?: @"default"];
+    [self updateCheck];
     // A shader's preview still comes from the store, which is not here; the tile keeps its glass.
     self.stillView.image = nil;
     self.stillView.backgroundColor = [UIColor colorWithWhite:1 alpha:0.04];
+}
+
+- (void)setSelectedIdentifier:(NSString *)selectedIdentifier {
+    _selectedIdentifier = [selectedIdentifier copy];
+    [self updateCheck];
+}
+
+- (void)updateCheck {
+    NSString *current = _selectedIdentifier ?: (SGVisualizerShaderID() ?: @"default");
+    self.checkView.hidden = ![_identifier isEqualToString:current];
 }
 
 - (UIImageView *)still { return _stillView; }
@@ -232,7 +245,16 @@
 
 - (void)changed { [self reload]; }
 
+- (BOOL)catalogMode { return _catalogKind.length > 0; }
+
+- (NSString *)catalogTitle {
+    if ([_catalogKind isEqualToString:@"scene"]) return @"Scenes";
+    if ([_catalogKind isEqualToString:@"bar"]) return @"Tab bar";
+    return [_catalogKind capitalizedString];
+}
+
 - (NSArray<NSString *> *)chipSources {
+    if ([self catalogMode]) return @[[self catalogTitle]];
     NSMutableArray *sources = [NSMutableArray arrayWithObjects:@"All", @"Favourites", @"Recent", nil];
     [sources addObjectsFromArray:SGVisualizerCollectionNames()];
     return sources;
@@ -265,7 +287,8 @@
         @"Recent": SGVisualizerList(SGKeyVisualizerRecent),
     };
     for (NSString *source in sources) {
-        NSArray *items = counts[source] ?: SGVisualizerCollectionShaders(source);
+        NSArray *items = [self catalogMode] ? [self itemsOf:source]
+            : (counts[source] ?: SGVisualizerCollectionShaders(source));
         UIButton *chip = [self chipTitled:source count:items.count glyph:nil on:[source isEqualToString:_source] action:^{
             self->_source = source;
             [self reloadChips];
@@ -280,12 +303,23 @@
 }
 
 - (void)reloadBar {
-    _barTitle.text = _editing ? @"Edit shaders" : @"Shaders";
-    _barNote.text = _editing ? @"Tap a shader to add or take it out" : [NSString stringWithFormat:@"%lu today", (unsigned long)_shown.count];
+    _barTitle.text = [self catalogMode] ? [self catalogTitle]
+        : (_editing ? @"Edit shaders" : @"Shaders");
+    _barNote.text = [self catalogMode] ? [NSString stringWithFormat:@"%lu shaders", (unsigned long)_shown.count]
+        : (_editing ? @"Tap a shader to add or take it out" : [NSString stringWithFormat:@"%lu today", (unsigned long)_shown.count]);
+    _barEdit.hidden = [self catalogMode];
+    _barMain.hidden = [self catalogMode];
     [_barEdit setTitle:_editing ? @"Done" : @"Edit" forState:UIControlStateNormal];
 }
 
 - (NSArray<NSString *> *)itemsOf:(NSString *)source {
+    if ([self catalogMode]) {
+        NSMutableArray<NSString *> *items = [NSMutableArray array];
+        for (SGShaderEntry *entry in [SGShaderCatalog.sharedCatalog entriesOfKind:_catalogKind]) {
+            [items addObject:entry.name];
+        }
+        return items;
+    }
     NSMutableArray<NSString *> *items = [NSMutableArray arrayWithObject:@"default"];
     if ([source isEqualToString:@"All"]) {
         [items addObjectsFromArray:SGVisualizerList(SGKeyVisualizerFavourites)];
@@ -309,7 +343,7 @@
         NSPredicate *filter = [NSPredicate predicateWithFormat:@"self CONTAINS[c] %@", _query];
         items = [items filteredArrayUsingPredicate:filter];
     }
-    _shown = [items sortedArrayUsingSelector:@selector(localizedCaseInsensitiveCompare:)];
+    _shown = [self catalogMode] ? items : [items sortedArrayUsingSelector:@selector(localizedCaseInsensitiveCompare:)];
     _empty.hidden = _shown.count > 0;
     [_grid reloadData];
     [self reloadBar];
@@ -326,14 +360,19 @@
 
 - (void)choose:(NSString *)identifier {
     if (!identifier.length) return;
-    SGSetVisualizerShaderID(identifier);
-    SGVisualizerAddToList(SGKeyVisualizerRecent, identifier);
-    if (_picked) _picked(identifier, SGVisualizerFavourite(identifier));
+    if (_chosen) {
+        _chosen(identifier);
+    } else {
+        SGSetVisualizerShaderID(identifier);
+        SGVisualizerAddToList(SGKeyVisualizerRecent, identifier);
+        if (_picked) _picked(identifier, SGVisualizerFavourite(identifier));
+    }
     if (self.navigationController.viewControllers.count > 1) [self.navigationController popViewControllerAnimated:YES];
     else [self dismissViewControllerAnimated:YES completion:nil];
 }
 
 - (void)startEditing {
+    if ([self catalogMode]) return;
     _editing = !_editing;
     [self reload];
 }
@@ -368,6 +407,8 @@
 
 - (UICollectionViewCell *)collectionView:(UICollectionView *)collectionView cellForItemAtIndexPath:(NSIndexPath *)indexPath {
     SGRShaderPickerCell *cell = [collectionView dequeueReusableCellWithReuseIdentifier:@"shader" forIndexPath:indexPath];
+    NSString *current = _selection ? _selection() : nil;
+    cell.selectedIdentifier = current ?: (SGVisualizerShaderID() ?: @"default");
     cell.identifier = _shown[indexPath.item];
     return cell;
 }
@@ -400,12 +441,13 @@
 - (UIView *)toastAnchor { return _bar; }
 
 - (UIMenu *)menuFor:(NSString *)identifier {
+    UIAction *use = [UIAction actionWithTitle:@"Use" image:[UIImage systemImageNamed:@"checkmark"] identifier:nil
+        handler:^(__kindof UIAction *action) { [self choose:identifier]; }];
+    if ([self catalogMode]) return [UIMenu menuWithChildren:@[use]];
     BOOL favourite = SGVisualizerFavourite(identifier);
     UIAction *heart = [UIAction actionWithTitle:favourite ? @"Take the favourite back" : @"Favourite"
         image:[UIImage systemImageNamed:favourite ? @"heart.slash" : @"heart"] identifier:nil
         handler:^(__kindof UIAction *action) { [self setFavourite:!favourite of:identifier]; }];
-    UIAction *use = [UIAction actionWithTitle:@"Use" image:[UIImage systemImageNamed:@"checkmark"] identifier:nil
-        handler:^(__kindof UIAction *action) { [self choose:identifier]; }];
     UIAction *remove = [UIAction actionWithTitle:@"Remove" image:[UIImage systemImageNamed:@"trash"] identifier:nil
         handler:^(__kindof UIAction *action) { [self askDelete:identifier]; }];
     remove.attributes = UIMenuElementAttributesDestructive;

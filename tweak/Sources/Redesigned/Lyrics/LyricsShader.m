@@ -8,6 +8,7 @@
 #import "Shared/Lyrics/LyricsRenderer.h"
 #import "Shared/Lyrics/LyricsShaderLook.h"
 #import "Shared/Lyrics/LyricsTextures.h"
+#import "Shared/Shader/SGShaderCatalog.h"
 #import "LyricsLook.h"
 #import "LyricsShader.h"
 #import "LyricsShaderStore.h"
@@ -49,7 +50,8 @@ static vector_float4 colorOf(UIColor *color) {
     self.opaque = NO;
     self.userInteractionEnabled = NO;
     self.em = 24;
-    _device = MTLCreateSystemDefaultDevice();
+    // The catalog compiles on its own device; draw with that same one so its libraries are usable.
+    _device = SGShaderCatalog.sharedCatalog.device ?: MTLCreateSystemDefaultDevice();
     _queue = [_device newCommandQueue];
     [NSNotificationCenter.defaultCenter addObserver:self selector:@selector(refresh)
                                                name:SGRLyricsLookDidChangeNotification object:nil];
@@ -104,8 +106,21 @@ static vector_float4 colorOf(UIColor *color) {
     [self render];
 }
 
+// The catalog shader a lyrics identifier names: the default is Chroma's lyrics contract, `linemap`
+// (kind "contract": ChromaLine and ChromaLyricsFrame, with the line and background passes as a
+// pair), and any identifier the Chroma catalog knows is used as it is. The scene shaders whose
+// descriptions mention lyrics (Cut, Poster) are full-screen treatments, not the word atlas
+// contract, so they are not picked for the default.
+static NSString *SGRLyricsCatalogName(NSString *identifier) {
+    SGShaderCatalog *catalog = SGShaderCatalog.sharedCatalog;
+    if (!identifier.length || [identifier isEqualToString:@"default"]) {
+        return [catalog entryNamed:@"linemap"] ? @"linemap" : nil;
+    }
+    return [catalog entryNamed:identifier] ? identifier : nil;
+}
+
 // Builds the shader and the pipelines once, on the first draw that has a window. The source is the
-// chosen shader's own when it is installed, the default's otherwise; a change drops the pipelines.
+// catalog's for a shader it carries, the installed one otherwise; a change drops the pipelines.
 - (BOOL)prepare {
     NSString *identifier = SGRLyricsShaderNow();
     if (!(_shader == identifier || [_shader isEqualToString:identifier])) {
@@ -115,10 +130,22 @@ static vector_float4 colorOf(UIColor *color) {
     if (_program) return YES;
     if (!_device || !_queue || !self.window) return NO;
     NSError *error = nil;
-    NSString *source = [SGRLyricsShaderLibrary.shared sourceFor:_shader];
-    id<MTLLibrary> library = [_device newLibraryWithSource:source options:nil error:&error];
-    if (library) _program = [SGLyrProgram programWithDevice:_device library:library
-                                                     format:MTLPixelFormatBGRA8Unorm error:&error];
+    NSString *catalogName = SGRLyricsCatalogName(_shader);
+    id<MTLLibrary> library = catalogName ? [SGShaderCatalog.sharedCatalog libraryNamed:catalogName] : nil;
+    if (library) {
+        _program = [SGLyrProgram programWithDevice:_device library:library
+                                            format:MTLPixelFormatBGRA8Unorm error:&error];
+        if (!_program) SGLog(@"lyrics shader: %@ did not build (%@)", catalogName, SGShaderCatalog.sharedCatalog.lastError);
+    } else if (catalogName) {
+        SGLog(@"lyrics shader: %@ unavailable (%@)", catalogName, SGShaderCatalog.sharedCatalog.lastError);
+    }
+    if (!_program) {
+        // The fallback: no catalog entry, or it did not compile, draws the mod's documented stand-in.
+        NSString *source = catalogName ? SGLyrDefaultShaderSource() : [SGRLyricsShaderLibrary.shared sourceFor:_shader];
+        library = [_device newLibraryWithSource:source options:nil error:&error];
+        if (library) _program = [SGLyrProgram programWithDevice:_device library:library
+                                                         format:MTLPixelFormatBGRA8Unorm error:&error];
+    }
     if (!_program) {
         _problem = error.localizedDescription ?: @"the lyrics shader did not compile";
         SGLog(@"lyrics shader: %@", _problem);

@@ -3,6 +3,7 @@
 #import "Core/SGCore.h"
 #import "Settings/SGPageStyle.h"
 #import "Shared/Lyrics/LyricsRenderer.h"
+#import "Shared/Shader/SGShaderCatalog.h"
 #import "LyricsShaderStore.h"
 #import "LyricsStillTaker.h"
 #import "LyricsStripWatch.h"
@@ -137,7 +138,12 @@ void SGRSetLyricsShaderColor(NSString *shader, NSString *identifier, UIColor *co
 }
 
 - (NSString *)sourceFor:(NSString *)identifier {
-    if (!identifier.length || [identifier isEqualToString:@"default"]) return SGLyrDefaultShaderSource();
+    // The default is Chroma's lyrics contract (linemap) when the catalog carries it, the mod's
+    // stand-in otherwise; an installed shader is its own file.
+    if (!identifier.length || [identifier isEqualToString:@"default"]) {
+        NSString *chroma = [SGShaderCatalog.sharedCatalog sourceNamed:@"linemap"];
+        return chroma.length ? chroma : SGLyrDefaultShaderSource();
+    }
     NSString *path = [[SGRLyricsShaderFolder() stringByAppendingPathComponent:identifier] stringByAppendingPathComponent:@"shader.metal"];
     NSString *source = [NSString stringWithContentsOfFile:path encoding:NSUTF8StringEncoding error:NULL];
     return source.length ? source : SGLyrDefaultShaderSource();

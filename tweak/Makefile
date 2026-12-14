@@ -16,6 +16,11 @@ spotifyglass_LIBRARIES := z sqlite3
 
 spotifyglass_LOGOS_DEFAULT_GENERATOR := internal
 
+# The tweak's data files travel in spotifyglass.bundle, installed at
+# /Library/Application Support/spotifyglass: Resources/Chroma/Shaders holds Chroma's Metal sources
+# and manifest, which Shared/Shader/SGShaderCatalog reads at runtime.
+spotifyglass_BUNDLE_RESOURCE_DIRS := Resources
+
 SG_AUDIO := ../vendor/audio
 spotifyglass_OBJ_FILES := $(SG_AUDIO)/build/ios/libsgaudio.a
 Sources/Shared/AudioEffects/SGDSPCrossfeed.m_CFLAGS := -isystem $(SG_AUDIO)/libbs2b

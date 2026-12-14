@@ -282,6 +282,7 @@ static BOOL insideSearch(UIView *view) {
 %end
 
 %ctor {
+    SGMigrateKey(SGRKeySearchRecentsDataWas, SGRKeySearchRecentsData);
     if (!SGRedesignedUI()) return;
     %init;
     SGRequireClasses(@[

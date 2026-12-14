@@ -21,6 +21,7 @@ typedef struct {
 @interface SGAmbientVoice : NSObject
 @property (nonatomic, strong) AVAudioPlayerNode *player;
 @property (nonatomic) BOOL busy;
+@property (nonatomic, copy) NSString *clipName;   // the event clip it plays, kept from eviction
 @end
 
 @interface SGAmbientLayer : NSObject

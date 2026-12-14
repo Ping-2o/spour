@@ -60,7 +60,7 @@ typedef struct {
 @end
 
 @interface SGAmbientTicker : NSObject
-@property (nonatomic, strong) SGAmbientScene *scene;
+@property (nonatomic, weak) SGAmbientScene *scene;
 - (void)tick:(CADisplayLink *)link;
 @end
 

@@ -2,6 +2,7 @@
 #import "Visualizer.h"
 #import "ShaderImages.h"
 #import "ShaderTouches.h"
+#import "Shared/Shader/SGShaderCatalog.h"
 #import "Core/SGCore.h"
 #import "Shared/Player/PlayerState.h"
 
@@ -95,6 +96,30 @@ NSString *SGVisualizerDefaultShaderSource(void) {
     return kSGVisualizerShader;
 }
 
+// Chroma's ChromaFrame, field for field: it is buffer 0 of every Chroma shader, whose source
+// declares the struct itself, so this side has to match its layout exactly, padding included. The
+// nested key (three float4) and paramSlots (four float4) carry the bar's pieces and a shader's
+// parameters; the two looks have no values for them yet and leave them zero.
+typedef struct {
+    simd_float2 resolution;
+    simd_float2 focus;
+    float focusRadius;
+    float time;
+    float deltaTime;
+    uint32_t frameIndex;
+    float motion;
+    float level, bass, mid, treble, beat, beatCount, bpm, energy, brightness;
+    float position, duration, progress, playing, sinceTrackChange, trackSeed;
+    simd_float2 tilt;
+    float clipReady, textReady;
+    simd_float4 textAspect;
+    simd_float4 color0, color1, color2, accent;
+    simd_float4 key[3];
+    simd_float4 paramSlots[4];
+} SGChromaFrame;
+
+_Static_assert(sizeof(SGChromaFrame) == 304, "SGChromaFrame must match Chroma's ChromaFrame");
+
 @implementation SGVisualizerSurfaceView
 + (Class)layerClass { return CAMetalLayer.class; }
 @end
@@ -182,6 +207,7 @@ NSString *SGVisualizerDefaultShaderSource(void) {
     id<MTLRenderPipelineState> _pipeline;
     id<MTLBuffer> _uniforms;
     id<MTLTexture> _coverTexture, _emptyTexture;
+    id<MTLTexture> _soundTexture;
     SGVisualizerTicker *_ticker;
     SGVisualizerTilt *_tilt;
     SGShaderTouches *_touches;
@@ -191,6 +217,7 @@ NSString *SGVisualizerDefaultShaderSource(void) {
     double _start, _lastTick, _demoClock, _demoDuration;
     NSUInteger _frameIndex;
     BOOL _onScreen, _appActive, _readyTold, _dirty, _hasSound;
+    BOOL _chroma;
     NSString *_shader;
     UIColor *_accent;
     UIImage *_cover;
@@ -226,7 +253,11 @@ NSString *SGVisualizerDefaultShaderSource(void) {
     _sound.level = 0.4f;
     _start = CACurrentMediaTime();
     _lastTick = _start;
-    _uniforms = [_device newBufferWithLength:sizeof(SGVisualizerFrame) options:MTLResourceStorageModeShared];
+    _uniforms = [_device newBufferWithLength:MAX(SGShaderFullFrameBlockLength,
+        MAX(SGShaderLyricsFrameBlockLength, MAX(sizeof(SGVisualizerFrame), sizeof(SGChromaFrame))))
+        options:MTLResourceStorageModeShared];
+    // The bar and lyrics scene shaders read past the 304-byte background frame; the tail stays zero.
+    memset(_uniforms.contents, 0, SGShaderFullFrameBlockLength);
     _frame.size = (simd_float2){frame.size.width, frame.size.height};
     _frame.accent = (simd_float4){1, 1, 1, 1};
     _frame.color0 = (simd_float4){0.08f, 0.09f, 0.12f, 1};
@@ -237,7 +268,7 @@ NSString *SGVisualizerDefaultShaderSource(void) {
     [self loadShader];
     [[NSNotificationCenter defaultCenter] addObserver:self selector:@selector(paramsChanged:)
                                                  name:SGVisualizerParamsDidChangeNotification object:nil];
-    [[NSNotificationCenter defaultCenter] addObserver:self selector:@selector(paramsChanged:)
+    [[NSNotificationCenter defaultCenter] addObserver:self selector:@selector(shaderChanged:)
                                                  name:SGVisualizerShaderDidChangeNotification object:nil];
     [[NSNotificationCenter defaultCenter] addObserver:self selector:@selector(appActive)
                                                  name:UIApplicationDidBecomeActiveNotification object:nil];
@@ -392,24 +423,132 @@ NSString *SGVisualizerDefaultShaderSource(void) {
 
 - (void)loadShader {
     if (!_device) return;
-    NSString *source = SGVisualizerShaderSource();
-    if (!source.length) source = SGVisualizerDefaultShaderSource();
+    // A shader can arrive three ways: a source the store keeps in the settings, a name from the
+    // Chroma catalog the tweak carries, or the mod's own default. The catalog's shaders keep
+    // Chroma's entry points and ChromaFrame; the others take the mod's visualizerFrame.
+    NSString *identifier = _shader ?: SGVisualizerShaderID();
+    NSString *stored = SGVisualizerShaderSource();
+    BOOL isSource = identifier.length && ([identifier rangeOfString:@"\n"].location != NSNotFound ||
+        [identifier rangeOfString:@"#include"].location != NSNotFound);
+    BOOL named = identifier.length && ![identifier isEqualToString:@"default"] && !isSource;
+    // Nothing picked and no source kept in the settings: draw Chroma's spectrum scene. A stored
+    // source still wins, and the mod's own source is the last fallback when the catalog is absent.
+    if (!isSource && !named && !stored.length) { identifier = @"Bars"; named = YES; }
+    SGShaderCatalog *catalog = SGShaderCatalog.sharedCatalog;
+    NSString *source = isSource ? identifier : nil;
+    if (named) {
+        // A name that is gone (or no longer a shader) falls back to Bars, logging why.
+        SGShaderEntry *entry = [catalog entryNamed:identifier kind:nil fallback:@"Bars"];
+        identifier = entry.name;
+        source = entry.source;
+    }
+    id<MTLLibrary> library = nil;
+    BOOL fromCatalog = NO;
+    if (named && source) {
+        library = [catalog libraryNamed:identifier];
+        fromCatalog = library != nil;
+    }
+    if (!library) {
+        if (!source.length) source = stored;
+        if (!source.length) source = SGVisualizerDefaultShaderSource();
+        NSError *error = nil;
+        library = [_device newLibraryWithSource:source options:nil error:&error];
+        if (!library) SGLog(@"visualizer: the shader did not compile (%@)", error.localizedDescription);
+    }
     NSError *error = nil;
-    id<MTLLibrary> library = [_device newLibraryWithSource:source options:nil error:&error];
     id<MTLFunction> vertex = [library newFunctionWithName:@"visualizerVertex"];
     id<MTLFunction> fragment = [library newFunctionWithName:@"visualizerFragment"];
+    _chroma = NO;
     if (!vertex || !fragment) {
-        SGLog(@"visualizer: the shader has no visualizerVertex/visualizerFragment (%@)", error.localizedDescription);
+        vertex = [library newFunctionWithName:@"chromaVertex"];
+        fragment = [library newFunctionWithName:@"chromaFragment"];
+        _chroma = vertex != nil && fragment != nil;
+    }
+    if (!vertex || !fragment) {
+        SGLog(@"visualizer: the shader has no visualizerVertex/visualizerFragment or chromaVertex/chromaFragment");
         _pipeline = nil;
         return;
     }
-    MTLRenderPipelineDescriptor *descriptor = [MTLRenderPipelineDescriptor new];
-    descriptor.vertexFunction = vertex;
-    descriptor.fragmentFunction = fragment;
-    descriptor.colorAttachments[0].pixelFormat = MTLPixelFormatBGRA8Unorm;
-    _pipeline = [_device newRenderPipelineStateWithDescriptor:descriptor error:&error];
-    if (!_pipeline) SGLog(@"visualizer: the shader did not build (%@)", error.localizedDescription);
+    if (fromCatalog && _chroma) {
+        _pipeline = [catalog pipelineNamed:identifier vertex:@"chromaVertex" fragment:@"chromaFragment"
+                               pixelFormat:MTLPixelFormatBGRA8Unorm];
+        if (!_pipeline) SGLog(@"visualizer: %@ did not build (%@)", identifier, catalog.lastError);
+    } else {
+        MTLRenderPipelineDescriptor *descriptor = [MTLRenderPipelineDescriptor new];
+        descriptor.vertexFunction = vertex;
+        descriptor.fragmentFunction = fragment;
+        descriptor.colorAttachments[0].pixelFormat = MTLPixelFormatBGRA8Unorm;
+        _pipeline = [_device newRenderPipelineStateWithDescriptor:descriptor error:&error];
+        if (!_pipeline) SGLog(@"visualizer: the shader did not build (%@)", error.localizedDescription);
+    }
+    if (_chroma && !_soundTexture) [self makeSoundTexture];
     _dirty = YES;
+}
+
+// The sound texture a Chroma shader reads: 256 columns, row 0 the spectrum and row 1 the waveform.
+// The player's analyzer gives four bands, so the spectrum is those bands shaped across the row and
+// the waveform one moving sine at the level; it moves with the music, not a recording of it.
+- (void)makeSoundTexture {
+    MTLTextureDescriptor *descriptor = [MTLTextureDescriptor texture2DDescriptorWithPixelFormat:MTLPixelFormatR32Float
+        width:256 height:2 mipmapped:NO];
+    descriptor.usage = MTLTextureUsageShaderRead;
+    descriptor.storageMode = MTLStorageModeShared;
+    _soundTexture = [_device newTextureWithDescriptor:descriptor];
+}
+
+- (void)updateSoundTexture {
+    if (!_soundTexture) return;
+    float rows[2][256];
+    for (int index = 0; index < 256; index++) {
+        float x = index / 255.0f;
+        float band = x < 0.33f ? _sound.low : (x < 0.66f ? _sound.mid : _sound.high);
+        float shape = expf(-x * 2.2f);
+        rows[0][index] = MIN(1.0f, MAX(0.0f, band * (0.35f + shape)));
+        rows[1][index] = 0.5f + 0.5f * sinf(x * 18.85f + _frame.time * 4.0f) * _sound.level;
+    }
+    [_soundTexture replaceRegion:MTLRegionMake2D(0, 0, 256, 2) mipmapLevel:0
+                       withBytes:rows bytesPerRow:256 * sizeof(float)];
+}
+
+// The mod's frame as Chroma's: the fields both have are carried over, and the ones only Chroma
+// fills (its bar parameters, text and clip state, BPM) take a quiet default.
+- (SGChromaFrame)chromaFrame {
+    SGChromaFrame frame = {0};
+    frame.resolution = _frame.size;
+    CGPoint focus = (_focus.x != 0 || _focus.y != 0) ? _focus : CGPointMake(0.5, 0.5);
+    frame.focus = (simd_float2){(float)focus.x, (float)focus.y};
+    frame.focusRadius = _focusRadius > 0 ? (float)_focusRadius : 0.35f;
+    frame.time = _frame.time;
+    frame.deltaTime = _frame.deltaTime;
+    frame.frameIndex = _frame.frameIndex;
+    frame.level = _frame.level;
+    frame.bass = _frame.bass;
+    frame.mid = _frame.mid;
+    frame.treble = _frame.treble;
+    frame.beat = _frame.beat;
+    frame.bpm = 120;
+    frame.energy = _frame.energy;
+    frame.brightness = 1;
+    frame.position = _frame.position;
+    frame.duration = _frame.duration;
+    frame.progress = _frame.progress;
+    frame.playing = 1;
+    frame.tilt = _frame.tilt;
+    frame.color0 = _frame.color0;
+    frame.color1 = _frame.color1;
+    frame.color2 = _frame.color2;
+    frame.accent = _frame.accent;
+    return frame;
+}
+
+// Chroma's texture slots: 0 the cover, 3 the sound, 6 the previous frame's state. The rest (clip,
+// text, previous) are not there yet, so an empty texture is bound rather than nothing.
+- (void)bindChromaTextures:(id<MTLRenderCommandEncoder>)encoder {
+    for (NSUInteger index = 0; index <= 6; index++) {
+        id<MTLTexture> texture = index == 0 ? (_coverTexture ?: _emptyTexture)
+            : index == 3 ? (_soundTexture ?: _emptyTexture) : _emptyTexture;
+        [encoder setFragmentTexture:texture atIndex:index];
+    }
 }
 
 - (void)debugReload { [self loadShader]; }
@@ -420,6 +559,13 @@ NSString *SGVisualizerDefaultShaderSource(void) {
         // A parameter changed: the shader may want different values, so it is rebuilt from the source
         // the store keeps. The default shader reads none yet; the hook is here for the store's.
     }
+    _dirty = YES;
+}
+
+// The selected shader itself changed: its source or entry points may be different, so the library
+// and pipeline are built again, not just the uniforms refreshed.
+- (void)shaderChanged:(NSNotification *)notification {
+    [self loadShader];
     _dirty = YES;
 }
 
@@ -473,6 +619,7 @@ NSString *SGVisualizerDefaultShaderSource(void) {
     _frame.touchDown = 0;
     _frame.sinceTouch = 0;
     _frame.pinch = 1;
+    if (_chroma) [self updateSoundTexture];
 }
 
 - (void)step:(CADisplayLink *)link {
@@ -490,7 +637,12 @@ NSString *SGVisualizerDefaultShaderSource(void) {
     if (!_pipeline || !_uniforms || !layer) return NO;
     id<CAMetalDrawable> drawable = layer.nextDrawable;
     if (!drawable) return NO;
-    memcpy(_uniforms.contents, &_frame, sizeof(_frame));
+    if (_chroma) {
+        SGChromaFrame frame = [self chromaFrame];
+        memcpy(_uniforms.contents, &frame, sizeof(frame));
+    } else {
+        memcpy(_uniforms.contents, &_frame, sizeof(_frame));
+    }
     MTLRenderPassDescriptor *pass = [MTLRenderPassDescriptor renderPassDescriptor];
     pass.colorAttachments[0].texture = drawable.texture;
     pass.colorAttachments[0].loadAction = MTLLoadActionClear;
@@ -500,7 +652,8 @@ NSString *SGVisualizerDefaultShaderSource(void) {
     id<MTLRenderCommandEncoder> encoder = [buffer renderCommandEncoderWithDescriptor:pass];
     [encoder setRenderPipelineState:_pipeline];
     [encoder setFragmentBuffer:_uniforms offset:0 atIndex:0];
-    [encoder setFragmentTexture:_coverTexture ?: _emptyTexture atIndex:0];
+    if (_chroma) [self bindChromaTextures:encoder];
+    else [encoder setFragmentTexture:_coverTexture ?: _emptyTexture atIndex:0];
     [encoder drawPrimitives:MTLPrimitiveTypeTriangle vertexStart:0 vertexCount:3];
     [encoder endEncoding];
     [buffer presentDrawable:drawable];
@@ -542,8 +695,18 @@ NSString *SGVisualizerDefaultShaderSource(void) {
     id<MTLCommandBuffer> buffer = [_queue commandBuffer];
     id<MTLRenderCommandEncoder> encoder = [buffer renderCommandEncoderWithDescriptor:pass];
     [encoder setRenderPipelineState:_pipeline];
-    [encoder setFragmentBytes:&frame length:sizeof(frame) atIndex:0];
-    [encoder setFragmentTexture:_coverTexture ?: _emptyTexture atIndex:0];
+    if (_chroma) {
+        SGChromaFrame chroma = [self chromaFrame];
+        chroma.resolution = (simd_float2){(float)width, (float)height};
+        uint8_t block[SGShaderFullFrameBlockLength];
+        memset(block, 0, sizeof(block));
+        memcpy(block, &chroma, sizeof(chroma));
+        [encoder setFragmentBytes:block length:sizeof(block) atIndex:0];
+        [self bindChromaTextures:encoder];
+    } else {
+        [encoder setFragmentBytes:&frame length:sizeof(frame) atIndex:0];
+        [encoder setFragmentTexture:_coverTexture ?: _emptyTexture atIndex:0];
+    }
     [encoder drawPrimitives:MTLPrimitiveTypeTriangle vertexStart:0 vertexCount:3];
     [encoder endEncoding];
     [buffer commit];
@@ -573,8 +736,8 @@ NSString *SGVisualizerDefaultShaderSource(void) {
 }
 
 - (NSString *)debugReport {
-    return [NSString stringWithFormat:@"shader %@ · %@ · %.0f fps · cover %@ · sounds %@",
-            self.shader, _pipeline ? @"drawing" : @"no pipeline",
+    return [NSString stringWithFormat:@"shader %@ · %@ · %@ · %.0f fps · cover %@ · sounds %@",
+            self.shader, _chroma ? @"chroma" : @"spour", _pipeline ? @"drawing" : @"no pipeline",
             _link ? (double)_link.preferredFramesPerSecond : 0,
             _coverTexture ? @"yes" : @"no", _hasSound ? @"fed" : @"default"];
 }

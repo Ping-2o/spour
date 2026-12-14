@@ -21,6 +21,19 @@ NSString *const SGPlayerTransitionNotification = @"spotifyglass.playerTransition
 NSString *const SGPlayerTransitionEndedNotification = @"spotifyglass.playerTransitionEnded";
 CFTimeInterval SGPlayerTransitionEnds(void) { return 0; }
 
+#pragma mark - Shared/Lyrics/KaraokeSource.x
+
+NSNotificationName const SGKaraokeLinesDidChangeNotification = @"spotifyglass.karaokeLinesDidChange";
+
+#pragma mark - the queue control and the volume row
+
+void SGRUpNextAttachToQueueControl(UIView *control) {}
+void SGRVolumeAttachToPlayer(UIView *host, UIView *row) {}
+
+BOOL SGLyricsBoolIn(id value) { return [value isKindOfClass:NSNumber.class] ? [value boolValue] : NO; }
+
+id SGChoiceRow(NSString *title, NSString *subtitle, NSString *key, NSArray *choices, NSInteger fallback) { return nil; }
+
 #pragma mark - Shared/Player/PlayerState.x
 
 NSString *SGURIString(id uri) {

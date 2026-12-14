@@ -7,6 +7,8 @@
 #import <math.h>
 
 static const double SGAmbientTick = 0.1;
+// Decoded event clips are kept for replay up to this many bytes; past it the least recently played go.
+static const unsigned long long SGAmbientClipBudget = 32 * 1024 * 1024;
 
 static void advance(SGAmbientRamp *ramp, double time) {
     if (ramp->length <= 0 || time >= ramp->start + ramp->length) {
@@ -51,6 +53,7 @@ static double nowSeconds(void) { return CFAbsoluteTimeGetCurrent(); }
     unsigned long long _epoch;
     NSMutableArray<SGAmbientVoice *> *_voices;
     NSMutableDictionary<NSString *, SGAmbientClip *> *_clips;
+    NSMutableArray<NSString *> *_clipOrder;   // the clips, least recently played first
     NSMutableSet<NSString *> *_clipsLoading;
     NSMutableSet<NSString *> *_clipsFailed;
     NSMutableSet<NSString *> *_logged;
@@ -96,6 +99,7 @@ static double nowSeconds(void) { return CFAbsoluteTimeGetCurrent(); }
     _layerByID = [NSMutableDictionary dictionary];
     _voices = [NSMutableArray array];
     _clips = [NSMutableDictionary dictionary];
+    _clipOrder = [NSMutableArray array];
     _clipsLoading = [NSMutableSet set];
     _clipsFailed = [NSMutableSet set];
     _logged = [NSMutableSet set];
@@ -249,8 +253,9 @@ static double nowSeconds(void) { return CFAbsoluteTimeGetCurrent(); }
             _watchdog = dispatch_source_create(DISPATCH_SOURCE_TYPE_TIMER, 0, 0, _queue);
             dispatch_source_set_timer(_watchdog, dispatch_time(DISPATCH_TIME_NOW, 5 * NSEC_PER_SEC), 5 * NSEC_PER_SEC, NSEC_PER_SEC);
             dispatch_source_set_event_handler(_watchdog, ^{
-                typeof(self) self = weak;
-                if (self->_running && !self->_engine.isRunning) [self restart:@"the engine stopped"];
+                SGAmbientEngine *engine = weak;
+                if (!engine) return;
+                if (engine->_running && !engine->_engine.isRunning) [engine restart:@"the engine stopped"];
             });
             dispatch_resume(_watchdog);
         }
@@ -581,16 +586,19 @@ static double nowSeconds(void) { return CFAbsoluteTimeGetCurrent(); }
             [self loadClip:file];
             return;
         }
+        [_clipOrder removeObject:file.name];
+        [_clipOrder addObject:file.name];
         SGAmbientVoice *voice = [self freeVoice];
         if (!voice) return;
         voice.busy = YES;
+        voice.clipName = file.name;
         voice.player.volume = [event[@"gain"] floatValue];
         __weak typeof(self) weak = self;
         [voice.player scheduleBuffer:clip.buffer completionHandler:^{
             typeof(self) self = weak;
             if (!self) return;
             dispatch_async(self->_queue, ^{
-                @synchronized (self) { voice.busy = NO; }
+                @synchronized (self) { voice.busy = NO; voice.clipName = nil; }
             });
         }];
         [voice.player play];
@@ -632,9 +640,27 @@ static double nowSeconds(void) { return CFAbsoluteTimeGetCurrent(); }
                     clip.bytes = buffer.frameLength * buffer.format.streamDescription->mBytesPerFrame;
                     self->_clipBytes += clip.bytes;
                     self->_clips[file.name] = clip;
+                    [self->_clipOrder addObject:file.name];
+                    [self evictClips];
                 }
             });
         });
+    }
+}
+
+// Keeps the decoded event clips under the budget: the least recently played go first, and never one
+// a busy voice is playing. Called under the lock, after a new clip lands.
+- (void)evictClips {
+    if (_clipBytes <= SGAmbientClipBudget) return;
+    NSMutableSet<NSString *> *playing = [NSMutableSet set];
+    for (SGAmbientVoice *voice in _voices) if (voice.busy && voice.clipName) [playing addObject:voice.clipName];
+    for (NSString *name in [_clipOrder copy]) {
+        if (_clipBytes <= SGAmbientClipBudget) break;
+        if ([playing containsObject:name]) continue;
+        SGAmbientClip *clip = _clips[name];
+        if (clip) _clipBytes -= clip.bytes;
+        [_clips removeObjectForKey:name];
+        [_clipOrder removeObject:name];
     }
 }
 

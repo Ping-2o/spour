@@ -3,6 +3,7 @@
 // the fields by name, and the songs are found by walking the model's object graph (and, failing
 // that, the list's cells) for the first array that reads as tracks.
 #import "Shared/Games/SGGames.h"
+#import "Core/SGRuntime.h"
 #import <objc/runtime.h>
 #import <objc/message.h>
 
@@ -104,9 +105,8 @@ static NSArray<SGGameSong *> *SGSongsIn(id object, int depth) {
     Ivar *ivars = class_copyIvarList([object class], &count);
     NSArray *found = nil;
     for (unsigned int i = 0; i < count && !found && i < 64; i++) {
-        const char *type = ivar_getTypeEncoding(ivars[i]);
-        if (!type || type[0] != '@') continue;
-        found = SGSongsIn(object_getIvar(object, ivars[i]), depth - 1);
+        // An empty encoding is a Swift enum/struct/scalar, not an object: never retain it.
+        found = SGSongsIn(SGCheckedObjectIvar(object, ivars[i], nil), depth - 1);
     }
     free(ivars);
     return found;
