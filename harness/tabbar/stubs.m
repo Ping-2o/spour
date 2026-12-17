@@ -27,7 +27,6 @@ BOOL SGOpenSpotifyURI(NSURL *uri) { return NO; }
 // hooks or the Settings framework that own them.
 void SGAddPlayerStateObserver(id observer) {}
 void SGRRefreshTabBar(void) {}
-UIColor *SGGreen(void) { return [UIColor systemGreenColor]; }
 
 // Shared/Player/PlayerState.x and Shared/Navigation/Links.x, without their hooks.
 NSString *SGURIString(id uri) {
@@ -41,9 +40,6 @@ SGLinkRoute SGSpotifyURIRoute(NSURL *uri, NSString **via) {
 }
 
 // Settings/SGPageStyle.m's palette and section header, and the player state, without the page stack.
-UIColor *SGRed(void) { return [UIColor systemRedColor]; }
-const CGFloat SGSectionHeaderHeight = 44;
-UIView *SGSectionHeader(UITableView *table, NSString *title) { return nil; }
 id SGPlayerState(void) { return nil; }
 
 // The font store SGRTokens asks for its typefaces; the system's fonts stand in for the mod's.
