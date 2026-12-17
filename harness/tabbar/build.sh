@@ -20,7 +20,7 @@ xcrun -sdk iphonesimulator clang -target arm64-apple-ios17.0-simulator -fobjc-ar
     "$SRC"/Core/SGBackdrop.m "$SRC"/Core/SGFlagForce.m "$SRC"/Core/SGUIMode.m \
     "$SRC"/Redesigned/Kit/SGRTokens.m "$SRC"/Redesigned/Navbar/BarBits.m "$SRC"/Redesigned/Navbar/InlineTabs.m "$SRC"/Redesigned/Navbar/Bar.m "$SRC"/Redesigned/Navbar/NavbarLayout.m \
     "$SRC"/Redesigned/Navbar/BarIslands.m "$SRC"/Redesigned/Navbar/BarModel.m "$SRC"/Redesigned/Navbar/BarSelection.m "$SRC"/Redesigned/Navbar/BarExtras.m "$SRC"/Redesigned/Navbar/BarSwipe.m "$SRC"/Redesigned/Navbar/BarEditor.m "$SRC"/Redesigned/Navbar/TabEditor.m \
-    "$SRC"/Redesigned/Visualizer/VisualizerKeys.m "$SRC"/Redesigned/Visualizer/BarShader.m "$SRC"/Shared/Visualizer/VisualizerView.m "$SRC"/Shared/Visualizer/Visualizer.m \
+    "$SRC"/Redesigned/Visualizer/VisualizerKeys.m "$SRC"/Redesigned/Visualizer/BarShader.m "$SRC"/Shared/Visualizer/VisualizerView.m "$SRC"/Shared/Visualizer/Visualizer.m "$SRC"/Shared/Visualizer/ShaderImages.m "$SRC"/Shared/Shader/SGShaderCatalog.m \
     -framework UIKit -framework QuartzCore -framework CoreGraphics -framework Foundation \
     -framework MediaPlayer \
     -o "$OUT/TabBarHarness.app/TabBarHarness"

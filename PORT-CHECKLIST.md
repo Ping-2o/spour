@@ -7,6 +7,9 @@
 - [x] Flag table regenerated from 9.2.8 (2514 flags)
 - [x] `MusicHapticsSupported` + weak-load assertion in pipeline
 - [x] Hooks repaired for 9.2.8 (14 dead, 9 unguarded, headers)
+- [x] Supported-version gate and the launch warning set to 9.2.8 (was 9.1.78)
+- [x] Every hooked Spotify class exists in the 9.2.8 app (main binary or SpotifyShared.framework)
+- [~] Sing source look-ahead: `SGAudioSourceQueue` is verified against 9.1.78 only, so read-ahead stays off on 9.2.8 (the Chroma 1.3.0 reference carries the same 9.1.78 ABI; a 9.2.8 port needs the queue layout re-derived from the binary)
 - [x] Links appex
 - [x] Live Activity appex (21 fields, 10 intents, Dynamic Island, 3 controls)
 - [ ] AppGroups / alternate icons parity on device

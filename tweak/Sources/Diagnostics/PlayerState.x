@@ -90,11 +90,20 @@ static void report(SPTPlayerState *state) {
 %end
 
 // Who greys the button out: Encore draws it disabled at half alpha, and the caller says which of
-// Spotify's units decided it.
-%hook _TtC28EncoreConsumerMobile_BaseKit14PlayButtonView
+// Spotify's units decided it. 9.2.8's PlayButtonView is a plain UIView wrapper with no
+// -setEnabled: of its own, so the disabled state lands on the UIControl inside it.
+%hook UIControl
 - (void)setEnabled:(BOOL)enabled {
     %orig;
     if (!SGIsDebugBuild() || enabled) return;
+    BOOL inPlayButton = NO;
+    for (UIView *view = self.superview; view; view = view.superview) {
+        if ([view isKindOfClass:NSClassFromString(@"_TtC28EncoreConsumerMobile_BaseKit14PlayButtonView")]) {
+            inPlayButton = YES;
+            break;
+        }
+    }
+    if (!inPlayButton) return;
     static NSUInteger logged;
     if (logged++ >= 4) return;
     SGLogLong(@"play button disabled", [NSThread.callStackSymbols componentsJoinedByString:@"\n"]);

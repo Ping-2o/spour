@@ -40,6 +40,12 @@ SGLinkRoute SGSpotifyURIRoute(NSURL *uri, NSString **via) {
     return SGLinkRouteNone;
 }
 
+// Settings/SGPageStyle.m's palette and section header, and the player state, without the page stack.
+UIColor *SGRed(void) { return [UIColor systemRedColor]; }
+const CGFloat SGSectionHeaderHeight = 44;
+UIView *SGSectionHeader(UITableView *table, NSString *title) { return nil; }
+id SGPlayerState(void) { return nil; }
+
 // The font store SGRTokens asks for its typefaces; the system's fonts stand in for the mod's.
 @interface SGRFontStore : NSObject
 + (instancetype)shared;

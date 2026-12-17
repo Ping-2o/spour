@@ -12,7 +12,7 @@ NSString *const SGUpdateEndpointCertificate = @"https://chroma.pw/api/certificat
 NSString *const SGUpdateEndpointCertificateShort = @"https://chroma.pw/go/cert";
 NSString *const SGUpdateEndpointFlare = @"https://chroma.pw/go/flare";
 NSString *const SGUpdateReleasesPage = @"https://github.com/Ping-2o/spour/releases";
-NSString *const SGSupportedSpotifyVersion = @"9.1.78";
+NSString *const SGSupportedSpotifyVersion = @"9.2.8";
 
 NSString *const SGKeyUpdateChecked = @"spotifyglass.update.checked";
 NSString *const SGKeyUpdateNotice = @"spotifyglass.update.notice";
